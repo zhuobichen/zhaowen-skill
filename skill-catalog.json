@@ -388,6 +388,14 @@
       "upstream": null
     },
     {
+      "name": "vpn-connectivity-diagnosis",
+      "path": "vpn-connectivity-diagnosis/",
+      "display_name": "VPN Connectivity Diagnosis",
+      "short_description": "Diagnose VPN connection failures read-only first and apply the smallest fix without breaking the current network",
+      "ui_metadata": "agents/openai.yaml",
+      "upstream": null
+    },
+    {
       "name": "watch",
       "path": "watch/",
       "display_name": "Watch Video",

@@ -19,6 +19,7 @@
 | air-journal-intro-writing | [`air-journal-intro-writing/`](air-journal-intro-writing/) | 空气/环境类期刊 Introduction / 研究背景写作法，实证自 Atmospheric Environment（16 篇）、Aerosol and Air Quality Research（14 篇）与 Sustainability… |
 | pup-cleanup | [`pup-cleanup/`](pup-cleanup/) | 清理本机流氓软件/开机弹窗广告：找出推广告的"壳"、用官方卸载器卸、卸不动的走隔离；含自启动普查、登录后执行痕迹、按厂商识别推广家族。 |
 | dsh_messaging | [`dsh_messaging/`](dsh_messaging/) | 用官方 CLI 从外部给 DeepSeek Harness (DSH) 发消息、续接既有会话、拿结构化输出与 token 用量。 |
+| VPN 连通性排障 | [`vpn-connectivity-diagnosis/`](vpn-connectivity-diagnosis/) | VPN 连不上时的分层排障：先只读取证（代理/TUN/路由/DNS/时间/客户端日志），再用 ICMP/TCP/UDP 分层探测定位断点，最小改动修复。核心判断「ICMP 通但 UDP 不通」→ 换节点没用、要换协议；含自动选择覆盖配置、僵尸进程、Windows 完整性级别挡住 GUI 自动化等真实陷阱 |
 | 看 DSH 会话 | [`dsh-session-viewer/`](dsh-session-viewer/) | 只读直翻本机 DSH 会话文件：列会话（带侧栏分组）、全文搜索「我什么时候提过 X」、定位「会话不见了」、按轮次查看、导出 Markdown。含三个必踩坑：多帧 zstd 只解出第一帧、正文在 `data` 里、注入上下文混在 user 消息中 |
 | 豆包会话管理 | [`doubao-session-management/`](doubao-session-management/) | 豆包桌面版会话的导出、时间线、批量删除：CDP 挂 9222 从 DOM 抓正文+`<TIME>`、脱敏 md、来时路 HTML、按"多久没动"批量删（已验证删 270+ 个）。核心坑：正文在云端本地库只有元数据、CDP 连的是隐藏小窗口坐标全负、菜单必须用完整鼠标事件序列触发、删除间隔要够否则 NO_DIALOG |
 | 手机拍照转扫描件 | [`photo-to-scan/`](photo-to-scan/) | 把手机拍的纸页照片变成平直扫描件（扫描全能王那种观感）：自动判 0/90/180/270、纠偏、去阴影黑边、裁成 A4 比例、出 JPG/PNG/多页 PDF，红章与手写保留。纯按经典算法实现（OpenCV 透视 + 投影轮廓纠偏 + 平场去光照 + Sauvola 二值化与彩色层合成），离线可跑；附上游方案调研笔记 |

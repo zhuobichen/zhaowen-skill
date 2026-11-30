@@ -1,0 +1,4 @@
+interface:
+  display_name: "VPN Connectivity Diagnosis"
+  short_description: "Diagnose VPN connection failures without breaking the current network"
+  default_prompt: "Use $vpn-connectivity-diagnosis to find out why my VPN client cannot connect, read only first and never break my current network, then apply the smallest fix."
