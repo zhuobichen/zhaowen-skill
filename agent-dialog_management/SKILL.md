@@ -1,19 +1,25 @@
 ---
 name: agent-dialog_management
 description: >
-  管理电脑上所有智能体（Claude Code + Codex）的对话记录：统一列出、全文搜索找回
-  遗忘/关闭的对话、查看内容、导出 Markdown、备注收藏、一键恢复（新开终端窗口
-  继续之前的会话）、查看正在运行的对话。当用户说"我的对话""找到之前那个对话"
-  "恢复某次对话""正在运行的对话""看看智能体聊了什么""导出这次对话"等涉及
-  历史/进行中对话的查找/管理/恢复场景时使用。
+  管理电脑上所有智能体（Claude Code / Codex / ZCode / Kimi Code / TRAE）的对话记录：
+  统一列出、全文搜索找回遗忘/关闭的对话、查看内容、导出 Markdown、备注收藏、一键恢复
+  （新开终端窗口继续之前的会话）、查看正在运行的对话；ZCode/Kimi 还支持接第三方模型
+  （DeepSeek 等）与跨工具迁移对话（走"借壳"而不是硬写库）。
+  当用户说"我的对话""找到之前那个对话""恢复某次对话""正在运行的对话""看看智能体聊了什么"
+  "导出这次对话""把 DSH 会话导进 ZCode/Kimi""给 ZCode 配 DeepSeek"时使用。
 user-invocable: true
 ---
 
 # 智能体对话管理（agent-dialog_management）
 
-统一管理本机 **Claude Code** 与 **Codex** 的所有对话。核心价值：对话散落在多个目录，
-用户记不清哪个会话做了什么，本 skill 帮用户**找到 → 查看 → 恢复**，并支持
-备注/收藏/导出。
+统一管理本机 **Claude Code**、**Codex**，以及 **ZCode / Kimi Code / TRAE** 的外壳类工具对话。
+核心价值：对话散落在多个目录与多种格式里，用户记不清哪个会话做了什么，
+本 skill 帮用户**找到 → 查看 → 恢复 →（需要时）迁移**，并支持备注/收藏/导出。
+
+> **ZCode / Kimi 部分**：2026-12-04 从独立 skill `zcode-kimi-integration` 并入。
+> 详细内容（provider 配置、sqlite/wire.jsonl 结构、asar 读法、CDP 抓取、卸载迁移）
+> 见 [`references/zcode-kimi.md`](references/zcode-kimi.md)，对应脚本在 `scripts/`。
+> 本节只保留"什么时候用、走哪条路"。
 
 ## 数据源（只读，不联网）
 
@@ -24,6 +30,9 @@ user-invocable: true
 | Codex 归档 | `~/.codex/archived_sessions/` | 已归档会话，list 中标记 `[归档]` |
 | 早期输入历史 | `~/.claude/history.jsonl` | **2025-11 至今**的全部输入记录（早期完整对话已清理，仅剩此处痕迹） |
 | 备注/收藏 | `~/.claude/skills/agent-dialog_management/state/notes.json` | skill 自身维护 |
+| ZCode | `~/.zcode/cli/db/db.sqlite` → session / message / part | 权威库；只读打开要先复制到工作目录 |
+| Kimi Code | `~/.kimi-code/sessions/<workspaceKey>/<sessionId>/agents/main/wire.jsonl` | JSONL，首行是 metadata |
+| TRAE（加密库） | 读不了库 → CDP 挂 `--remote-debugging-port` 从 DOM 抓 | 见 references 第七节 |
 
 每个会话记录：ID、来源（C=Claude / X=Codex）、真实工作目录、时间、标题（自动取
 AI 标题或第一条用户消息）、归档状态。
@@ -56,6 +65,7 @@ DIALOG="$HOME/.claude/skills/agent-dialog_management/scripts/agent_dialog.py"
 | 关闭所有 Claude 会话 | `python <脚本> shutdown [--yes]`（更新 claude 后重启用，输出恢复清单） |
 | 查看数据源 | `python <脚本> paths` |
 | 列出/关闭终端标签（含死标签） | `powershell -NoProfile -File <skill>/scripts/tabs.ps1 [-Escape] [-Close "<通配>"]` |
+| 快照当前会话（关机/误关后对照恢复） | `python <skill>/scripts/snapshot.py` |
 
 **ID 支持前缀匹配**：`show 79b26d95` 或完整 UUID 均可。
 
@@ -146,6 +156,9 @@ python <脚本> rename 79b26d95 "简历项目整理"
 > - **想钉住标签标题**：开标签时用
 >   `wt -w new new-tab -d <目录> --title "<名字>" --suppressApplicationTitle powershell -NoExit -EncodedCommand <b64>`
 >   —— `--suppressApplicationTitle` 之后，程序自己发的改名转义序列压不过它（WT 1.24 实测有效）。
+> - ⚠️ **但「钉死」≠永久**（2026-10-16 实测）：我把 `3f97d521` 的标签钉成「archify 仓库调研」，
+>   几小时后标签显示成「个人主页」，而**进程 pid 没变**（还是我起的 48792）→ 钉死只压得住
+>   **程序自己**发的改名；别人（在标签上右键改名等）照样能改掉它。别把钉死当永久保证。
 > - 会话内还有：`/rename`（改名，别名 `/name`）、`/color`（给输入栏上色）——官方对"同时开多个会话"的推荐组合；
 >   启动时命名用 `claude -n <名字>`。
 
@@ -198,6 +211,40 @@ powershell -NoProfile -File <skill>\scripts\tabs.ps1 -Close "Deepseek*-B" -Windo
 ```
 
 匹配用的是 PowerShell 通配符，**保持 ASCII**：`*` 能盖住标题里的中文。
+
+**开标签时怎么指定窗口**（2026-10 实测）：`wt -w` 只认**窗口名**和 `new`/`0`，
+**不认 UIA 拿到的 HWND** —— 传 HWND 会**另开一个新窗口，而且不报错**（看起来像成功了）。
+想把标签都开进同一个窗口，就先给它起个名字：第一次 `wt -w claude-all new-tab …`，
+之后同样写 `-w claude-all`，标签就会持续进那个窗口（实测 12 个标签同窗）。
+从 Windows 侧调 wt 时用参数列表（不走 shell），中文标题才不会被 cmd 的代码页改坏。
+
+⚠ **关标签 = 杀会话**：`tabs.ps1 -Close` 点的是标签的关闭按钮，WT 会把标签里的 shell
+连同它的子进程（claude）**一起结束**。所以**批量关标签会批量杀掉正在跑的会话**
+（我曾一次关掉 9 个会话）。关之前先看清里面谁在跑。
+
+**一次开齐一批会话**（2026-10-14 实测，一次开齐 12 个进单个窗口）：
+`wt -w <窗口名>` 会把标签**持续开进同一个窗口**（第一次用它就建这个窗口），
+所以循环调它即可。每条带上 `--title "<名字>" --suppressApplicationTitle` 把标题钉住。
+从 Python 调 `wt.exe` 要**传参数列表、别 `shell=True`** —— 中文标题才不会被 cmd 的代码页改坏；
+每条命令里的 `-EncodedCommand` payload 直接从 `resume-cmd` 的输出里取（cwd 和 base64 都在里面），
+别自己拼。
+
+### 9. 快照当前会话（关机/误关后对照恢复）
+
+```bash
+python <skill>/scripts/snapshot.py            # 默认写到 D:\_session_snapshots\
+```
+
+抓的是**这一瞬间还活着**的东西，落成 `sessions-<时间>.md` + 同名 `.json`：
+
+- **活会话**：从 `~/.claude/sessions/<pid>.json` 读，但**要拿进程表核对 pid** ——
+  那个目录会残留已退出会话的 json，「文件在」不等于「会话活着」。
+- **终端标签**：走 `tabs.ps1 -Escape`（标签只有 UIA 看得到，含没有进程的死标签），
+  在 Python 里把 `\uXXXX` 还原，中文就不会被 GBK 控制台弄坏。
+- 顺带记下 codex 进程数；恢复命令给的是形状，真命令用 `resume-cmd` 取。
+
+**为什么不靠「最近修改时间」反推**：关机时所有转录会同时 flush，mtime 挤成一团，
+分不出当时到底开着哪些。快照是**当时记的**，比事后猜可靠。
 
 **死标签是怎么来的。** 杀掉标签里的 shell 进程**不会**让标签消失 —— WT 默认
 `closeOnExit: graceful`，强杀是非零退出，标签会一直挂着「process exited」。
@@ -274,3 +321,21 @@ Claude Code 把它当**缓存**（用保留期策略管理）。
 - **性能**：99 个对话全文搜索约 1~3 秒；list 秒回。
 - 本 skill 用本地 git 管理（`~/.claude/skills/agent-dialog_management/` 内 `git init`），
   只 commit 不 push。
+
+## ZCode / Kimi Code / TRAE：读、导出、迁移
+
+这三类是「Electron 外壳 + 本地库」，共同规律：**界面显示什么由它自己的登记决定，
+不是把数据写对就会显示**。详细原理与实测坑见
+[`references/zcode-kimi.md`](references/zcode-kimi.md)，这里只给决策路径。
+
+| 想做什么 | 怎么做 | 脚本 |
+|---|---|---|
+| 读 ZCode 对话 | 复制 `~/.zcode/cli/db/db.sqlite` 到工作目录再只读打开（受限完整性下原地开会失败） | `scripts/bridge_export.py` |
+| 读 Kimi 对话 | 逐行解析 `wire.jsonl`：`context.append_message` 是正文，`context.append_loop_event` 是工具链 | 同上 |
+| 读 TRAE（库加密） | 干净重启带 `--remote-debugging-port=9222`，CDP 从 DOM 抓；**别 Page.reload** | `scripts/trae_cdp_export.py` |
+| 导出后入库 | 先脱敏（账号名/手机/邮箱/密钥/身份证），再 grep 复查残留 | `scripts/scrub_exports.py` |
+| 给 ZCode 加 DeepSeek | 改 `~/.zcode/v2/provider_config.json`，**必须带 `personalModelIds`**，否则 UI 不显示且不报错 | 见 references 第一节 |
+| 把 DSH 会话迁进 ZCode/Kimi | 走「借壳」：先让对方新建一个任务，保留它的 session 行与附属行，只替换 message/part | 见 references 二、三节 |
+
+三个安全底线（写别人的库时每次都做）：**备份 → 进程守卫 → 单事务**；
+文件型目标先写 `<target>.staging-<ts>` 再 rename 原子落位。
