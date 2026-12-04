@@ -71,7 +71,8 @@ python $S --fail-on warn                   # 有警告也返回 1（默认只在
 | `[['旧文本','新文本']]`（代码块内） | **不查** | JS 数组，被 `[[` 误匹配 |
 | `` `references/xxx.md` `` | **不查** | 文档占位示例 |
 | `[分类](../Categories/分类)` | **不查** | 指向 skill 目录之外，无法判定 |
-| `` `scripts/run.py` `` 但文件不存在 | **查** | 真引用 |
+| `` `scripts/doctor.py` ``（存在） | 不查 | 真引用且文件在 |
+| `` `scripts/<name>.py` `` | **不查** | 尖括号是占位符 |
 
 另外：fenced code block 会先剥掉；`../` 一律跳过；含 `xxx`/`<…>`/引号/中文标点的目标跳过。
 正常样本（`good-skill`、`no-false-link`）在 selftest 里必须 **0 误报**。

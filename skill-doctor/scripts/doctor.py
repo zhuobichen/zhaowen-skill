@@ -405,8 +405,11 @@ def check_contradictions(skills):
                 continue
             must = bool(MUST_RE.search(line))
             ban = bool(BAN_RE.search(line))
-            if must == ban:      # 都没提，或同时出现（自相矛盾，另报）
-                if must and ban:
+            # 文档里在「描述这条规则」时会同时出现两个词（如 | 必须 | 禁止 |），不当成矛盾
+            quoted = bool(re.search(r"[「\"“]必须[」\"”]", line)) and bool(
+                re.search(r"[「\"“]禁止[」\"”]", line))
+            if must == ban:
+                if must and ban and not quoted:
                     out.append(issue("self-contradiction", s["dir"],
                                      "同一行同时说必须和禁止：%s" % line.strip()[:80]))
                 continue
