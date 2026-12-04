@@ -157,6 +157,14 @@
       "upstream": null
     },
     {
+      "name": "dsh-doctor",
+      "path": "dsh-doctor/",
+      "display_name": "DSH Doctor",
+      "short_description": "Audit the DSH platform itself and score platform+skills+MCP together",
+      "ui_metadata": null,
+      "upstream": null
+    },
+    {
       "name": "dsh-session-viewer",
       "path": "dsh-session-viewer/",
       "display_name": "DSH Session Viewer",
