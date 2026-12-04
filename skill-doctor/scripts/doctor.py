@@ -17,6 +17,7 @@
 """
 import argparse
 import difflib
+import hashlib
 import json
 import os
 import re
@@ -55,6 +56,7 @@ SEVERITY = {
     "desc-no-trigger": "warn",
     "desc-no-chinese": "info",
     "duplicate-name": "warn",
+    "duplicate-identical": "info",
     "desc-similar": "warn",
     "missing-ref": "warn",
     "index-missing": "warn",
@@ -202,15 +204,32 @@ def check_duplicates(skills):
     seen = {}
     for s in uniq:
         key = str((s["fm"] or {}).get("name") or s["dir"]).lower()
-        seen.setdefault(key, []).append(s["dir"])
-    for name, dirs in seen.items():
-        if len(dirs) > 1:
-            out.append(issue("duplicate-name", name, "同名但不同目录：%s" % ", ".join(dirs)))
+        seen.setdefault(key, []).append(s)
+    for name, group in seen.items():
+        if len(group) < 2:
+            continue
+        hashes = {}
+        for s in group:
+            h = hashlib.sha256((s["text"] or "").encode("utf-8")).hexdigest()[:12]
+            hashes.setdefault(h, []).append(s["dir"])
+        if len(hashes) == 1:          # 内容完全一致：只是装了两份，不算漂移
+            out.append(issue("duplicate-identical", name,
+                             "同一 skill 装了两份且内容一致（%s），不占额外上下文，可择机删一份"
+                             % ", ".join(group[0:0] + [g["dir"] for g in group])))
+        else:
+            out.append(issue("duplicate-name", name,
+                             "同名但内容不同（可能是版本漂移）：%s"
+                             % "；".join("%s ← %s" % (h, ", ".join(ds)) for h, ds in hashes.items())))
     for i in range(len(uniq)):
         for j in range(i + 1, len(uniq)):
             a = str((uniq[i]["fm"] or {}).get("description") or "")
             b = str((uniq[j]["fm"] or {}).get("description") or "")
             if len(a) < 40 or len(b) < 40:
+                continue
+            # 同一 skill 的两份相同副本：自己跟自己比没有意义
+            if uniq[i]["dir"] == uniq[j]["dir"] or (uniq[i]["text"] == uniq[j]["text"]
+                                                     and (uniq[i]["fm"] or {}).get("name")
+                                                     == (uniq[j]["fm"] or {}).get("name")):
                 continue
             sa, sb = _shingles(a), _shingles(b)
             jac = len(sa & sb) / len(sa | sb) if (sa | sb) else 0.0
@@ -263,6 +282,8 @@ def check_indexes(skills, index_md=INDEX_MD):
         with open(index_md, encoding="utf-8", errors="replace") as fh:
             idx = fh.read()
         listed = {m.strip() for m in re.findall(r"\[\[([^\]]+)\]\]", idx)}
+        # 说明文字里的 `[[...]]` 是示例，不是条目
+        listed = {n for n in listed if n and "..." not in n and re.match(r"^[A-Za-z0-9._-]+$", n)}
         for n in sorted(names - listed):
             out.append(issue("index-missing", n, "已安装但没登记进 INDEX.md"))
         for n in sorted(listed - names):
@@ -319,7 +340,7 @@ def issue_keys(issues):
 # ------------------------------------------------------------- 逻辑矛盾检查
 # 「不要用于 T（用 B）」→ 把 T 指派给 B
 EXCLUDE_RE = re.compile(
-    r"(?:不要用于|不用于|别拿它|不要拿它|不负责)[：:，,\s]*([^（(。；;\n]{2,30})"
+    r"(?:不要用于|不用于|别拿它|不要拿它|不负责)[：:，,\s]*([^（(。；;、，,\n]{2,30})"
     r"(?:[（(]\s*(?:(?:用|见|改|改用|那个用)\s*)?`?([A-Za-z][A-Za-z0-9_.-]{2,40})`?"
     r"(?:\s*skill)?\s*[）)])?"
 )
@@ -349,6 +370,7 @@ def check_contradictions(skills):
     out = []
     names = {s["dir"] for s in skills}
     desc_of = {s["dir"]: str((s["fm"] or {}).get("description") or "") for s in skills}
+    body_of = {s["dir"]: re.sub(r"^---.*?---", "", s["text"] or "", count=1, flags=re.S) for s in skills}
 
     # 1) 归属：A 把 T 指给 B，B 又把 T 推回 A（或推给 C 再回 A）
     edges = {}   # (topic, from_skill) -> target
@@ -374,7 +396,7 @@ def check_contradictions(skills):
         elif back and back != b:
             out.append(issue("exclusion-conflict", a,
                              "「%s」归属冲突：%s→%s，但 %s→%s" % (topic, a, b, b, back)))
-        elif back is None and topic not in _plain(desc_of.get(b, "")):
+        elif back is None and topic not in _plain(desc_of.get(b, "") + body_of.get(b, "")[:4000]):
             out.append(issue("exclusion-dangling", a,
                              "把「%s」指给 %s，但 %s 的描述里没有这个主题" % (topic, b, b)))
 
@@ -558,8 +580,10 @@ def selftest():
     mk("name-mismatch", "---\nname: other-name\ndescription: 当用户做某事时使用，这段描述足够长以通过长度检查，就是为了测目录名不一致。\n---\n")
     mk("no-desc", "---\nname: no-desc\n---\n")
     mk("short-desc", "---\nname: short-desc\ndescription: 太短\n---\n")
-    mk("dup-a", "---\nname: dup-a\ndescription: 当用户要处理浮点数精度问题时使用，先算误差再决定是否重算，这套流程覆盖了完整判定链路。\n---\n")
-    mk("dup-b", "---\nname: dup-a\ndescription: 当用户要处理浮点数精度问题时使用，先算误差再决定是否重算，这套流程覆盖了完整判定链路。\n---\n")
+    mk("same-a", "---\nname: same-skill\ndescription: 当用户要验证两份相同副本时使用，这两个目录内容一模一样，应该判为 duplicate-identical 而不是漂移。\n---\n")
+    mk("same-b", "---\nname: same-skill\ndescription: 当用户要验证两份相同副本时使用，这两个目录内容一模一样，应该判为 duplicate-identical 而不是漂移。\n---\n")
+    mk("dup-a", "---\nname: dup-a\ndescription: 当用户要验证同名漂移时使用，这一份讲的是浮点数误差与重算策略，描述与另一份完全不同。\n---\n")
+    mk("dup-c", "---\nname: dup-a\ndescription: 当用户要验证同名漂移时使用，这一份讲的是字符串编码与截断策略，和 dup-a 的另一份内容不一样。\n---\n")
     mk("bad-link", "---\nname: bad-link\ndescription: 当用户要验证死链检查时使用，这个样本故意指向一个不存在的脚本以触发 missing-ref 检查项。\n---\n\n见 `scripts/nope.py`。\n")
     mk("no-trigger", "---\nname: no-trigger\ndescription: 浮点数误差分析工具，覆盖判定链路与重算策略，提供完整的误差评估与结果输出流程说明。\n---\n")
     mk("no-false-link", """---
@@ -610,7 +634,7 @@ var pairs = [['旧文本','新文本'], ['旧2','新2']];
 
     expected = {
         "missing-skill-md", "no-frontmatter", "name-mismatch", "no-description",
-        "desc-short", "duplicate-name", "desc-similar", "missing-ref",
+        "desc-short", "duplicate-name", "duplicate-identical", "desc-similar", "missing-ref",
         "desc-no-trigger", "index-stale", "catalog-missing", "catalog-stale", "catalog-path",
         "exclusion-cycle", "fact-conflict", "flag-conflict", "ref-unknown",
     }
@@ -618,7 +642,7 @@ var pairs = [['旧文本','新文本'], ['旧2','新2']];
     missed = sorted(expected - got)
     false_pos = [i for i in issues if i[2] in ("good-skill", "no-false-link")]
 
-    print("自检：18 个假样本，检出 %d 条问题" % len(issues))
+    print("自检：19 个假样本，检出 %d 条问题" % len(issues))
     print("应检出未检出：%s" % (missed or "无"))
     print("正常样本被误报：%s" % (false_pos or "无"))
     ok = not missed and not false_pos
