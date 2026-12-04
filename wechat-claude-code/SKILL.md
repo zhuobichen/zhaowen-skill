@@ -1,6 +1,6 @@
 ---
 name: wechat-claude-code
-description: 微信消息桥接 - 在微信中与 Claude Code 聊天。支持文字对话、图片识别、权限审批、斜杠命令。
+description: 微信消息桥接 —— 在微信里和本机的 Claude Code 对话：文字问答、图片识别、权限审批、斜杠命令。当用户说「在微信里让 Claude 干活」「微信收到 Claude 的回复」「把 Claude Code 接到微信」「微信里审批权限」时使用。
 ---
 
 # WeChat Claude Code Bridge
