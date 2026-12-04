@@ -24,6 +24,7 @@ import io
 import json
 import os
 import re
+import shutil
 import socket
 import sys
 import tempfile
@@ -398,8 +399,33 @@ def run_all(home, no_net=False, port=3080):
 
 
 # ---------------------------------------------------------------- selftest
+def _mk_tmp():
+    """找一个可写的临时目录。
+
+    不能直接 tempfile.mkdtemp()：在带写白名单的沙箱里（DSH 自己的 bash 工具、
+    某些企业策略）系统 TEMP 目录一律 Permission denied，selftest 会因此
+    报「找不到临时目录」而被误判成 FAIL。所以依次退到 DSH_HOME、cwd。
+    """
+    bases = []
+    try:
+        bases.append(tempfile.gettempdir())
+    except Exception:
+        pass
+    home = os.environ.get("DSH_HOME")
+    if home:
+        bases.append(home)
+    bases.append(os.getcwd())
+    errs = []
+    for base in bases:
+        try:
+            return tempfile.mkdtemp(prefix="dsh-doctor-selftest-", dir=base)
+        except Exception as e:
+            errs.append("%s -> %s" % (base, e))
+    raise SystemExit("selftest 找不到可写临时目录：\n  " + "\n  ".join(errs))
+
+
 def selftest():
-    tmp = tempfile.mkdtemp(prefix="dsh-doctor-selftest-")
+    tmp = _mk_tmp()
     home = os.path.join(tmp, "dsh", "home")
     tool_pkg = os.path.join(tmp, "dsh", "toolchain", "node_modules",
                             "@deepseek-ai", "dsh")
@@ -495,7 +521,57 @@ def selftest():
     if not ok:
         for x in findings:
             print("  ", x["severity"], x["title"])
+    shutil.rmtree(tmp, ignore_errors=True)
     return 0 if ok else 1
+
+
+def _count_sessions(home):
+    """数一份 home 里的会话日志。老安装叫 session.jsonl.zstd，新的是
+    session.v4.jsonl.zstd —— 两种都要数，否则「哪份是真在用的」会判错。"""
+    root = os.path.join(home, "sessions")
+    n = 0
+    for _dirpath, _dirnames, filenames in os.walk(root):
+        n += sum(1 for fn in filenames if fn.endswith(".jsonl.zstd"))
+    return n
+
+
+def _newest_session_age_days(home):
+    """返回 (最近一份会话日志多少天前写过, 有几份)。没有会话日志返回 (None, 0)。"""
+    root = os.path.join(home, "sessions")
+    newest, n = 0.0, 0
+    for dirpath, _dirnames, filenames in os.walk(root):
+        for fn in filenames:
+            if not fn.endswith(".jsonl.zstd"):
+                continue
+            n += 1
+            try:
+                newest = max(newest, os.path.getmtime(os.path.join(dirpath, fn)))
+            except OSError:
+                pass
+    if not n:
+        return None, 0
+    return (time.time() - newest) / 86400.0, n
+
+
+def resolve_home(explicit):
+    """返回 (选中的 home, [(home, 会话数, 是否选中)])。
+
+    没给 --dsh-home 也没有 $DSH_HOME 时不能闷头用 ~/.dsh：机器上可能并存多份
+    home（旧安装、别的 toolchain），审错了对象整个报告就是假的。所以把所有候选
+    都列出来，选会话最多的那份，并在报告里写明选的是哪个、还有哪些没审。
+    """
+    if explicit:
+        return explicit, []
+    cands = []
+    for p in (os.path.join(os.path.expanduser("~"), ".dsh"),
+              os.path.join(os.path.expanduser("~"), ".dsh-cc")):
+        if os.path.isdir(p) and p not in [c[0] for c in cands]:
+            cands.append((p, _count_sessions(p)))
+    if not cands:
+        return os.path.join(os.path.expanduser("~"), ".dsh"), []
+    cands.sort(key=lambda x: -x[1])
+    chosen = cands[0][0]
+    return chosen, [(p, n, p == chosen) for p, n in cands]
 
 
 def main():
@@ -508,10 +584,37 @@ def main():
     a = ap.parse_args()
     if a.selftest:
         return selftest()
-    home = a.dsh_home or os.path.join(os.path.expanduser("~"), ".dsh")
+    home, cands = resolve_home(a.dsh_home)
     if not os.path.isdir(home):
         raise SystemExit("找不到 DSH_HOME: %s" % home)
     findings, notes = run_all(home, a.no_net, a.port)
+    notes["dsh_home"] = home
+    if len(cands) > 1:
+        skipped = ["%s（%d 个会话）" % (p, n) for p, n, on in cands if not on]
+        findings.append({
+            "title": "机器上有 %d 份 DSH_HOME，本次只审了会话最多的那份" % len(cands),
+            "severity": "low",
+            "detail": "本次审计：%s\n未审：%s" % (home, "；".join(skipped)),
+            "recommendation": "如果是旧安装遗留，确认无用后删掉；想每次都审固定那份，"
+                              "设置环境变量 DSH_HOME 或用 --dsh-home 指定",
+            "domain": "会话存储",
+        })
+    # 自动选到的 home 如果很久没写过会话，很可能不是正在用的那份（真实 home 在
+    # 别的盘/别的目录时，上面的候选列表根本发现不了它）——这时候必须说出来，
+    # 否则整份报告审的是历史尸体。
+    if not (a.dsh_home or os.environ.get("DSH_HOME")):
+        age, n = _newest_session_age_days(home)
+        notes["dsh_home_newest_session_days"] = "%.1f" % age if age is not None else "无会话"
+        if age is not None and age > 7:
+            findings.append({
+                "title": "自动选中的 DSH_HOME 已 %d 天没有新会话，可能不是正在用的那份" % int(age),
+                "severity": "medium",
+                "detail": "本次审计：%s（%d 份会话，最近写入 %.1f 天前）\n"
+                          "没有显式指定 --dsh-home、也没有 $DSH_HOME，只能靠候选目录猜；"
+                          "真实 home 若在别的路径，本次结论不适用于它。" % (home, n, age),
+                "recommendation": "显式设 DSH_HOME（或 --dsh-home）指向正在运行的 home 再跑一次",
+                "domain": "会话存储",
+            })
     print("# dsh-doctor 平台体检")
     print("- 时间:", time.strftime("%Y-%m-%d %H:%M:%S"))
     for k, v in notes.items():
