@@ -37,22 +37,6 @@
       "upstream": null
     },
     {
-      "name": "session-archaeology",
-      "path": "session-archaeology/",
-      "display_name": "Session Archaeology",
-      "short_description": "Recover sessions and artifacts by execution traces across DSH, Codex and Claude Code",
-      "ui_metadata": "agents/openai.yaml",
-      "upstream": null
-    },
-    {
-      "name": "audio-validity-check",
-      "path": "audio-validity-check/",
-      "display_name": "Audio Validity Check",
-      "short_description": "Strictly detect whether a recording contains real speech vs music or noise with Silero VAD and forced transcription",
-      "ui_metadata": "agents/openai.yaml",
-      "upstream": null
-    },
-    {
       "name": "air-journal-intro-writing",
       "path": "air-journal-intro-writing/",
       "display_name": "Air Journal Intro Writing",
@@ -73,6 +57,14 @@
       "path": "aram-mayhem-assistant/",
       "display_name": "ARAM Mayhem Assistant",
       "short_description": "Count, review and compare League ARAM Mayhem games via the aram-mayhem MCP",
+      "ui_metadata": "agents/openai.yaml",
+      "upstream": null
+    },
+    {
+      "name": "audio-validity-check",
+      "path": "audio-validity-check/",
+      "display_name": "Audio Validity Check",
+      "short_description": "Strictly detect whether a recording contains real speech vs music or noise with Silero VAD and forced transcription",
       "ui_metadata": "agents/openai.yaml",
       "upstream": null
     },
@@ -229,6 +221,14 @@
       "upstream": null
     },
     {
+      "name": "mcp-doctor",
+      "path": "mcp-doctor/",
+      "display_name": "MCP Doctor",
+      "short_description": "Audit local MCP servers: config/paths/env, real initialize+tools/list probe, latency and usage health",
+      "ui_metadata": null,
+      "upstream": null
+    },
+    {
       "name": "md-to-ebook",
       "path": "md-to-ebook/",
       "display_name": "MD-to-Ebook",
@@ -373,13 +373,30 @@
       "upstream": null
     },
     {
+      "name": "session-archaeology",
+      "path": "session-archaeology/",
+      "display_name": "Session Archaeology",
+      "short_description": "Recover sessions and artifacts by execution traces across DSH, Codex and Claude Code",
+      "ui_metadata": "agents/openai.yaml",
+      "upstream": null
+    },
+    {
+      "name": "skill-doctor",
+      "path": "skill-doctor/",
+      "display_name": "Skill Doctor",
+      "short_description": "Audit installed skills: frontmatter, links, index consistency and never-used / low-trigger usage health",
+      "ui_metadata": null,
+      "upstream": null
+    },
+    {
       "name": "tailscale-smb-readonly",
       "path": "tailscale-smb-readonly/",
       "display_name": "Tailscale + SMB Read-only Share",
       "short_description": "Mount another Windows PC's folders read-only over Tailscale + SMB: single-letter drive letters, ipn client keeping the backend alive, one-time auth keys and node-identity recovery, New-SmbMapping instead of net use",
       "ui_metadata": null,
       "upstream": null
-    },    {
+    },
+    {
       "name": "tieba",
       "path": "tieba/",
       "display_name": "Baidu Tieba",
