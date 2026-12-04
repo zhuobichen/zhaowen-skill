@@ -54,6 +54,7 @@
 | 能力体检（MCP） | [`mcp-doctor/`](mcp-doctor/) | 体检本机 MCP：从 profile 的 cordis 配置（含插件包与 `link:` 本地包）枚举 server，静态查 command/args/cwd/env/header，`--probe` 真的起进程走 `initialize → initialized → tools/list` 记延迟与工具数，再叠加成功率/慢/久未使用。只读，不打印任何密钥 |
 | 能力体检（DSH 平台 + 总评分） | [`dsh-doctor/`](dsh-doctor/) | 补 DSH 本体没有的 doctor：本地版本 vs npm、web host 存活、cordis 明文密钥（red flag）、会话日志帧结构（首帧必须是单独一行 header，否则 DSH 拒载）、registry 悬挂、孤儿会话（排除子 Agent）、定时任务僵尸、磁盘卫生；再用 `checkup.py` 把三份体检合成 A-E 总评分（模型适配自 kgraph57/claude-code-doctor，MIT） |
 | Tailscale 只读共享 | [`tailscale-smb-readonly/`](tailscale-smb-readonly/) | 用 Tailscale + SMB 把另一台 Windows 的文件夹挂成本机**只读盘符**（跨网段也行，不用装 SSH）。七个实测坑：盘符只能单字母（`C1:` 非法）、只跑服务不跑托盘客户端时 CLI 一断后端即停（日志 `client disconnected … disconnecting Tailscale`）、一次性 authkey 用过即失效而节点身份可从 `server-state.conf` 恢复（无需新密钥）、`up` 要求显式列非默认项、`net use` 传含特殊字符密码会被 PowerShell 拆坏、映射空闲显示 Disconnected 属正常、凭据不入库则重启要重输。含 `join-and-mount.ps1`（`-DryRun` / `-Unmount`）与只读验收三条（读通、写拒、删拒） |
+| 数学建模交付审计 | [`mathmodeling-audit/`](mathmodeling-audit/) | 交稿前查「这稿能不能交」：论文数值一致性、陈旧残留、孤立数值、结果表反算、结构完整性（图注/表注/编号/列宽），以及不确定用哪个模型时查方法库。配 `mathmodeling-audit` MCP（20 工具）；含六条铁律与 A–F 类真实事故错误库 |
 
 ## 他人产出（`ylx` 标记，已标明归属）
 
