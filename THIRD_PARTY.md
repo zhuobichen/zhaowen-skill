@@ -41,3 +41,9 @@
 
 `cnki-*` 10 个目录（上游 `cookjohn/cnki-skills`，无 LICENSE）已删除副本，改为
 [`INDEXED_SKILLS.md`](INDEXED_SKILLS.md) 的索引条目。
+
+## 借鉴（非整份搬运）
+
+| 位置 | 借鉴自 | 许可证 | 借鉴了什么 |
+|---|---|---|---|
+| `dsh-doctor/scripts/checkup.py` | [`kgraph57/claude-code-doctor`](https://github.com/kgraph57/claude-code-doctor) | MIT | 只借用**评分模型**（burden=3H+1M+0.25L、A-E 等级、high 封顶 C、critical 强制 E、未测域不给分）与 findings schema；检查项全部按 DSH 自己的结构重写，未复制其脚本 |
