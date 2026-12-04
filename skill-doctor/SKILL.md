@@ -1,14 +1,13 @@
 ---
 name: skill-doctor
-description: 体检本机 skill 的健康状况：frontmatter 结构、name/description 规范、跨目录重名与描述雷同、SKILL.md 死链与缺失的 scripts、INDEX.md / skill-catalog.json 索引一致性，并用 DSH 会话日志算「装了从没用过 / 机会多但触发少 / 每轮都在付上下文成本却几乎不用」。当用户说「体检 skill」「skill 有没有问题」「哪些 skill 白装了」「skill 索引对不上」「定时审阅 skill」时使用。只读，不改任何 skill 文件。
+description: 体检本机 skill：frontmatter 结构（YAML 真解析）、name/description 规范、跨目录重名与描述雷同、SKILL.md 真文件引用是否存在、INDEX.md / skill-catalog.json 索引一致性，并用 DSH 会话日志算「装了从没用过 / 机会多但触发少 / 每轮付上下文成本却不干活」。带 --selftest（11 个假样本验证每条检查会响、正常样本不误报）、--baseline（周与周对比）、--fail-on（退出码策略）。当用户说「体检 skill」「哪些 skill 白装了」「skill 索引对不上」「定时审阅 skill」时使用。只读。
 metadata:
   type: skill
 ---
 
 # skill-doctor
 
-对 `~/.claude/skills`（以及 `~/.agents/skills`、`<DSH_HOME>/skills`）里的 skill 做两类体检：
-**结构能不能用**、**装了有没有在干活**。
+回答两个问题：**结构能不能用**、**装了有没有在干活**。
 
 ## 一、跑
 
@@ -16,45 +15,69 @@ metadata:
 $env:DSH_HOME = 'D:\github_project\ZhaoWen_GitHub维护\dsh\home'
 $S = "$env:USERPROFILE\.claude\skills\skill-doctor\scripts\doctor.py"
 
-python $S                                  # 全量（结构 + 使用统计，扫 300+ 会话约 1 分钟）
-python $S --no-usage                       # 只做结构检查，秒出
-python $S --json out.json                  # 附带机器可读结果
-python $S --repo "D:\path\to\zhaowen-skill" # 顺带校验仓库的 skill-catalog.json
+python $S --selftest                       # 先验工具本身：11 个假样本必须全中、且不误报
+python $S                                  # 全量（结构 + 使用统计，约 1 分钟）
+python $S --no-usage                       # 只结构，秒出
+python $S --repo "D:\…\zhaowen-skill"      # 顺带校验仓库 catalog
+python $S --baseline last.json --json new.json   # 与上次比对（本周新增/已修好）
+python $S --fail-on warn                   # 有警告也返回 1（默认只在 fail 时返回 1）
 ```
-
-退出码：有 `fail` 级问题返回 1，否则 0（适合挂定时任务）。
 
 ## 二、查什么
 
 | 类别 | 检查 | 级别 |
 |---|---|---|
-| 结构 | 目录里有 `SKILL.md`；有 YAML frontmatter；有 `name` / `description` | fail |
-| 规范 | `name` 与目录名一致、只含小写字母数字 `._-` | warn |
-| 规范 | `description` 太短（<40 字）或太长（>1200 字，每轮都付上下文） | warn |
-| 规范 | 描述里没有中文——中文提问可能匹配不到（英文专用 skill 可忽略） | warn |
-| 重复 | 同名但内容不同；两个 skill 描述相似度 > 0.85 | warn |
-| 引用 | `SKILL.md` 里的相对链接指向不存在的文件 | warn |
-| 引用 | 正文点名的 `scripts/xxx.py`、`references/xxx.md` 不存在 | warn |
-| 索引 | 装了但没登记进 `~/.claude/skills/INDEX.md`；登记了但目录没了 | warn |
-| 索引 | 仓库 `skill-catalog.json` 漏登记 / 指向不存在的路径 | warn |
-| 使用 | 从未触发、触发率 <30%、每轮成本高却几乎不用 | 报告表 |
+| 结构 | 有 `SKILL.md`；有可解析 YAML frontmatter；有 `name` / `description` | fail |
+| 规范 | `name` 与目录名不一致（会影响安装识别） | warn |
+| 规范 | `name` 不是 kebab-case（只是规范，不影响加载） | info |
+| 规范 | `description` <40 字 / >1024 字（每轮都占上下文） | warn |
+| 规范 | 描述没有「何时使用」线索（当用户…/Use when…） | warn |
+| 规范 | 描述没有中文（只面向英文场景的可忽略） | info |
+| 重复 | 同名但内容不同；描述重合 >0.85（3-gram Jaccard 与字符相似取大） | warn |
+| 引用 | SKILL.md 里 `scripts/…` 等真文件引用不存在 | warn |
+| 索引 | 装了没登记进 INDEX.md / 登记了目录没了 | warn |
+| 索引 | 仓库 catalog 漏登记、指向不存在的 path 或 ui_metadata | warn |
+| 使用 | 从未触发、触发率 <30%、成本高却不干活 | 报告表 |
 
-使用统计来自 `@zhuobichen/dsh-capability-audit` 的 `scan.js` / `aggregate.js`（纯 ESM，可离线跑），
-由 `scripts/usage_probe.mjs` 调起。它算的「机会」是**关键词推断**，不是真的漏调用——看到低触发率先看例句再决定改描述。
+**级别语义**：`fail` = 会直接影响可用性；`warn` = 该修；`info` = 规范提示，可长期忽略。
+`--fail-on fail`（默认）只看 fail，`warn` 连警告一起算。
 
-## 三、坑
+## 三、误报是头号敌人（都进了 selftest）
 
-1. **同一个 skill 常被两个根共享**（`~/.claude/skills/agently-mail` 是指向 `~/.agents/skills/...` 的软链）。
-   脚本按 `realpath` 去重，不会把它报成"重名"。
-2. **没有中文的描述会被标出来**，但这是启发式：`browser-skill`、`cnki-*` 这类面向英文场景的可以长期忽略。
-3. 使用统计要读会话日志，**大库会慢**（本机 345 个会话约 1 分钟）。定时任务里建议给 `--no-usage` 的频率高一些、
-   带统计的放周任务里。
-4. 只读：不会改 `SKILL.md`、不会动 `INDEX.md`。要修得按报告手动改。
+第一版把下面这些全报成"死链"，噪音大到没法看。现在规则是「只查真文件引用」：
 
-## 四、和别的工具的分工
+| 形态 | 判定 | 原因 |
+|---|---|---|
+| `[[主题名]]`、`[[笔记1]]` | **不查** | Obsidian 双链，不是 skill 目录里的文件 |
+| `[['旧文本','新文本']]`（代码块内） | **不查** | JS 数组，被 `[[` 误匹配 |
+| `` `references/xxx.md` `` | **不查** | 文档占位示例 |
+| `[分类](../Categories/分类)` | **不查** | 指向 skill 目录之外，无法判定 |
+| `` `scripts/run.py` `` 但文件不存在 | **查** | 真引用 |
+
+另外：fenced code block 会先剥掉；`../` 一律跳过；含 `xxx`/`<…>`/引号/中文标点的目标跳过。
+正常样本（`good-skill`、`no-false-link`）在 selftest 里必须 **0 误报**。
+
+## 四、用法要点
+
+1. **先跑 `--selftest`**。工具改过之后先自检；只有 PASS 才信它的报告。
+2. **周报用 `--baseline`**：每周把 JSON 存成 `last.json`，下次带 `--baseline last.json`，
+   报告里会直接给「本周新增问题 / 已修好」，不用自己比对。
+3. **同一个 skill 被两个根共享**（`~/.claude/skills/agently-mail` 是软链到 `~/.agents/skills/…`）
+   按 realpath 去重，不会报重名。
+4. 使用统计来自 `@zhuobichen/dsh-capability-audit` 的 `scan.js`/`aggregate.js`（纯 ESM，离线可跑），
+   由 `scripts/usage_probe.mjs` 调起；「机会」是关键词推断，低触发率先看例句再改描述。
+5. 只读：不改 `SKILL.md`、不动 `INDEX.md`。
+
+## 五、编辑这个工具时的坑
+
+- **别用 PowerShell 的 `Get-Content | Set-Content` 改它**。UTF-8 文件会被按 GBK 读坏且不可逆
+  （v2 开发时就翻车一次，只能整份重写）。用编辑器的 UTF-8 写入。
+- 新增检查必须同时加一条 selftest 样本，否则不许发版。
+
+## 六、分工
 
 | 想做 | 用 |
 |---|---|
-| skill 结构 / 索引 / 使用率体检 | 本 skill |
-| MCP server 体检（能不能起、握手、延迟） | `mcp-doctor` |
-| 一次性看全部能力使用情况（含原生工具） | DSH 里的 `dsh_capability_audit` 工具 |
+| skill 结构 / 索引 / 使用率 | 本 skill |
+| MCP server 配置 / 握手 / 延迟 | `mcp-doctor` |
+| 会话里一次性看全部能力 | DSH 的 `dsh_capability_audit` 工具 |

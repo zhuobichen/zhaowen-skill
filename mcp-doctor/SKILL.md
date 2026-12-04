@@ -1,13 +1,13 @@
 ---
 name: mcp-doctor
-description: 体检本机 MCP server：从 DSH profile 的 cordis 配置（含插件包与 link: 本地包）枚举所有 server，做静态检查（command 能否解析、args 里的本地路径、cwd、env/header 是否空），再用 --probe 真的起进程走 MCP initialize → initialized → tools/list，记延迟与工具数、分类超时与协议错误，并叠加使用健康度（失败率高 / 慢 / 久未使用）。当用户说「MCP 体不健康」「哪个 MCP 挂了」「MCP 起不来 / 超时」「定时审阅 MCP」时使用。只读：不改配置、不写 .env。
+description: 体检本机 MCP server：从 DSH profile 的 cordis 配置（含插件包与 link: 本地包）枚举 server，解析 `process.env.X` 与 .env 判缺密钥，静态查 command/args/cwd/header，`--probe` 真起进程走 MCP initialize → initialized → tools/list（并发、带 stderr、超时杀进程树），并叠加使用健康度。带 --selftest（6 个假 server：好的能过、挂能抓、禁用不误报）、--baseline、--fail-on、--jobs。当用户说「MCP 体不健康」「哪个 MCP 挂了」「MCP 起不来 / 超时」「定时审阅 MCP」时使用。只读，不打印密钥。
 metadata:
   type: skill
 ---
 
 # mcp-doctor
 
-MCP 的问题有两类：**配置写错**（起不来）和**能起但不好用**（慢、脏、常年不用）。这个 skill 两类都查。
+MCP 的问题分三层：**配置写错（起不来）**、**能起但不好用（慢/脏）**、**常年不用**。三层都查。
 
 ## 一、跑
 
@@ -15,53 +15,72 @@ MCP 的问题有两类：**配置写错**（起不来）和**能起但不好用*
 $env:DSH_HOME = 'D:\github_project\ZhaoWen_GitHub维护\dsh\home'
 $S = "$env:USERPROFILE\.claude\skills\mcp-doctor\scripts\doctor.py"
 
-python $S                                  # 静态 + 使用统计（快）
-python $S --probe                          # 追加真实握手（慢：每个 server 起一次，默认 25s 超时）
-python $S --probe --only weflow,aram-mayhem # 只探这几个
-python $S --json out.json
+python $S --selftest                    # 先验工具本身（6 个假 server）
+python $S                               # 静态 + 使用统计（快）
+python $S --probe --jobs 3              # 真握手；并发 3，默认 25s/个
+python $S --probe --only weflow,aram-mayhem   # 只探这几个
+python $S --baseline last.json --json new.json # 与上周比对
+python $S --fail-on warn                # 有警告也返回 1
 ```
 
-退出码：有静态 `fail` 或探活失败返回 1，否则 0。
+探活会真的启动进程：`pinky`、`todesk` 这类 GUI 程序建议用 `--only` 排除。
 
-## 二、它从哪读配置
+## 二、配置从哪读
 
-按顺序扫这些地方的 `@deepseek-ai/dsh-mcp-client` 条目：
+| 来源 | 例子 |
+|---|---|
+| profile 的 `cordis.yml` / `cordis.patch.yml` | aram-mayhem、cloudflare、pinky |
+| 插件包自带的 `node_modules/@scope/pkg/cordis.patch.yml` | 多数 `@zhuobichen/*` |
+| `package.json` 里 `link:` 的本地包 | `@local/dsh-tencent-docs-mcp`、`@local/dsh-weflow-mcp` |
 
-1. `<DSH_HOME>/profiles/<web|headless>/cordis.yml` 与 `cordis.patch.yml`
-2. `profiles/<p>/node_modules/@scope/pkg/cordis.patch.yml`（插件自带）
-3. `profiles/<p>/package.json` 里 `link:` 指向的本地包（如 `@local/dsh-tencent-docs-mcp`、`@local/dsh-weflow-mcp`）
-
-本机现在能枚举出 14 个 server（含 `tencent-docs` 这类 `streamable-http` + `headers.Authorization` 的远端 server）。
+本机 14 个 server，其中 4 个 `disabled: true`（tencent-cos / tencent-ima / tencent-tat / tencent-qqmail-full）。
 
 ## 三、查什么
 
 | 类别 | 检查 | 级别 |
 |---|---|---|
-| 静态 | `command` 是绝对路径但不存在 / 不在 PATH | fail |
-| 静态 | `args` 里的本地脚本路径不存在 | fail |
-| 静态 | `transport=http(s)` 但 `url` 缺失或不是 http(s) | fail |
-| 静态 | `cwd` 不存在 | warn |
-| 静态 | `env` / `headers` 值是空串（环境变量没配） | warn |
-| 静态 | 名字像密钥的 env 但长度 <8 | warn |
-| 探活 | `initialize` 超时 / 报错 | fail |
-| 探活 | `tools/list` 超时 / 报错 | fail |
-| 探活 | 成功后记 `延迟ms / 工具数`，异常慢也能看出来 | 报告 |
+| 静态 | `command` 绝对路径不存在 / 不在 PATH | fail |
+| 静态 | `args` 里本地脚本路径不存在 | fail |
+| 静态 | `transport=http(s)` 但 `url` 不是 http(s) | fail |
+| 静态 | `env` / `header` 引用 `process.env.X` 但 .env 与环境变量里都没有 | fail |
+| 静态 | `env` / `header` 解析后为空；名字像密钥但 <8 字符 | warn |
+| 静态 | `cwd` 不存在；transport 值不认识 | warn |
+| 探活 | `initialize` 超时 / 进程提前退出 / 协议报错 / `tools/list` 失败 | fail |
+| 探活 | 成功记 `延迟ms / 工具数`，并回填 `protocolVersion` | 报告 |
 | 使用 | 成功率 <90%、p95 慢、几十天没用 | 报告表 |
 
-## 四、坑（都是实测踩到的）
+**已禁用的 server**：配置问题一律降级成 `info`（`env-missing-disabled`），探活跳过并标「已禁用」。
+不这么做的话，4 个禁用 server 会持续刷 4 条 fail，周报就没人看了。
 
-1. **配置里有 `!!js process.env.X` 这种自定义 YAML 标签**，`yaml.safe_load` 会直接抛错。脚本给 `SafeLoader`
-   注册了通配构造器，把它当标量读——所以空值检查才有意义（没配的变量会显示为空串）。
-2. **server 不一定写在 profile 的 patch 里**。腾讯那一套和 weflow 是 `link:` 进 `package.json` 的本地包，
-   只看 `cordis.patch.yml` 会漏掉一半。
-3. **探活会真的启动进程**：像 `uvx` / `npx` 首次会去下载，超时要放大；`--only` 先挑几个快的验证通路。
-4. **不要打印 env 值**。脚本只报键名与"是否为空/过短"，报告和 JSON 里都不含密钥。
-5. 远端 `streamable-http` server 不做 stdio 握手，只验 url/header；要验连通性得另走 HTTP，脚本暂不覆盖。
+## 四、五个真坑（都是实测）
 
-## 五、和其它工具的分工
+1. **`!!js process.env.X` 不是普通字符串**。`yaml.safe_load` 直接炸；给 `SafeLoader` 注册通配构造器后
+   拿到的是字面量 `process.env.X`，**必须再解析**，否则缺密钥会被当成"有值"放过去（v1 就是这个假阴性）。
+   现在会读 `<DSH_HOME>/.env` + 进程环境，缺了报 `env-missing`。
+2. **server 不一定在 profile 的 patch 里**。腾讯那套和 weflow 是 `link:` 进 `package.json` 的本地包。
+3. **探活失败要带 stderr**。只看超时无法区分"启动崩了"和"协议不对"，现在附 stderr 末尾 3 行。
+4. **超时要杀进程树**。Windows 上 `proc.kill()` 留下子进程，会一直占着端口/CPU；现在用 `taskkill /T /F`。
+5. **`disabled: true` 的 server 不是故障**。见上节。
+
+## 五、自检覆盖什么
+
+`--selftest` 会真的起 6 个假 server，验证：
+
+| 样本 | 期望 |
+|---|---|
+| `good` | 握手成功、`tools/list` 2 个工具 |
+| `hang` | `probe-timeout` |
+| `crash` | `probe-startup`（进程提前退出） |
+| `notools` | `probe-tools-fail`（`tools/list` 报错） |
+| `missing-env` | `env-missing` 且为 fail |
+| `disabled` | 缺变量降级为 `env-missing-disabled`（info） |
+
+工具改过之后先跑它；PASS 再信报告。
+
+## 六、分工
 
 | 想做 | 用 |
 |---|---|
-| MCP 配置/握手/延迟/使用率 | 本 skill |
+| MCP 配置 / 握手 / 延迟 | 本 skill |
 | skill 结构 / 索引 / 使用率 | `skill-doctor` |
-| 在 DSH 会话里一次性看全部能力（含原生工具） | `dsh_capability_audit` |
+| 会话里一次性看全部能力 | `dsh_capability_audit` |
