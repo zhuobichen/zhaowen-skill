@@ -35,6 +35,16 @@ python "$S\checkup.py" --platform "$D\_platform.json" --skill "$D\_skill.json" -
 
 `checkup.py` 缺任一输入也能跑：没扫的域**不给分、不进均值**（不给默认 A）。
 
+**DSH_HOME 一定要显式给**（或用 `--dsh-home`）。不给的时候脚本会在
+`~/.dsh`、`~/.dsh-cc` 里挑会话最多的那份，但真实 home 常在别的盘（本机是
+`D:\...\dsh\home`），候选列表根本发现不了；所以脚本会额外做两件事，别忽略：
+
+- 候选不止一份 → `low`「还有哪份没审」
+- 选中的 home 最近 7 天没写过会话 → `medium`「可能不是正在用的那份」，
+  意思是**本次结论不适用于正在跑的那份 home**，重跑时补上 `DSH_HOME`。
+
+会话计数同时认 `session.jsonl.zstd`（老安装）和 `session.v4.jsonl.zstd`（现行）。
+
 ## 二、平台层查什么
 
 | 域 | 检查 | 级别 |
@@ -76,6 +86,9 @@ skill 使用统计里 severity=high 的建议（never-used/costly-idle/trigger-m
 3. 会话帧检查只读每个文件前 64KB（首帧必在开头），346 个会话约 20 秒；不要全量解压。
 4. `relay-provider.pending.yml` 这类 pending/临时配置也在扫描范围（它们同样可能带密钥）。
 5. 版本查询走 `registry.npmjs.org`（`npm view` 在本机有 EPERM），8 秒超时，失败静默降级。
+6. **selftest 的临时目录不能只靠系统 TEMP**：带写白名单的沙箱里（DSH 自己的 bash 工具、
+   部分企业策略）系统 TEMP 一律 `Permission denied`，`tempfile.mkdtemp()` 直接抛错，
+   自检会被误判成 FAIL。现按 `TEMP → $DSH_HOME → cwd` 依次退，跑完 `rmtree` 清理。
 
 ## 六、分工
 
