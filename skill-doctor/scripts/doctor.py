@@ -64,6 +64,14 @@ SEVERITY = {
     "catalog-path": "warn",
     "catalog-ui": "warn",
     "same-skill-two-roots": "info",
+    # 逻辑矛盾
+    "exclusion-cycle": "warn",
+    "exclusion-conflict": "warn",
+    "exclusion-dangling": "info",
+    "ref-unknown": "info",
+    "fact-conflict": "warn",
+    "flag-conflict": "warn",
+    "self-contradiction": "warn",
 }
 
 
@@ -308,6 +316,127 @@ def issue_keys(issues):
     return {"%s|%s|%s" % (c, w, m) for _l, c, w, m in issues}
 
 
+# ------------------------------------------------------------- 逻辑矛盾检查
+# 「不要用于 T（用 B）」→ 把 T 指派给 B
+EXCLUDE_RE = re.compile(
+    r"(?:不要用于|不用于|别拿它|不要拿它|不负责)[：:，,\s]*([^（(。；;\n]{2,30})"
+    r"(?:[（(]\s*(?:(?:用|见|改|改用|那个用)\s*)?`?([A-Za-z][A-Za-z0-9_.-]{2,40})`?"
+    r"(?:\s*skill)?\s*[）)])?"
+)
+# 事实型键：同一个键在不同 skill 里写了不同值 → 漂移
+FACT_KEYS = ("DSH_HOME", "DSH_WEB_URL", "PORT", "CLI", "PYTHON", "NODE", "NODE_PATH")
+FACT_RE = re.compile(
+    r"\b(" + "|".join(FACT_KEYS) + r")\b\s*(?:=|:|＝)\s*[`\"']?([^\s`\"'，,。；;|)）]{3,120})"
+)
+# 「必须/禁止 + 开关」
+FLAG_RE = re.compile(r"`(--?[A-Za-z][A-Za-z0-9_-]{1,30})`")
+MUST_RE = re.compile(r"(必须|务必|一定|只能|总是|always|must)[^\n]{0,40}")
+BAN_RE = re.compile(r"(禁止|不要|绝不|不能|不允许|never|must not)[^\n]{0,40}")
+
+
+def _norm_topic(t):
+    t = re.sub(r"[\s`\"'（）()。，,；;：:、]+", "", str(t))
+    return t[:20]
+
+
+def _plain(s, limit=800):
+    """去标点空白但不截到 20 字——判断"描述里有没有这个词"必须看全文。"""
+    return re.sub(r"[\s`\"'（）()。，,；;：:、]+", "", str(s))[:limit]
+
+
+def check_contradictions(skills):
+    """跨 skill / 单 skill 内的逻辑矛盾。纯文本模式，不做语义推断。"""
+    out = []
+    names = {s["dir"] for s in skills}
+    desc_of = {s["dir"]: str((s["fm"] or {}).get("description") or "") for s in skills}
+
+    # 1) 归属：A 把 T 指给 B，B 又把 T 推回 A（或推给 C 再回 A）
+    edges = {}   # (topic, from_skill) -> target
+    for s in skills:
+        text = s["text"]
+        if not text:
+            continue
+        for m in EXCLUDE_RE.finditer(text):
+            topic, target = _norm_topic(m.group(1)), (m.group(2) or "").strip()
+            if topic and target:
+                edges[(topic, s["dir"])] = target
+
+    for (topic, a), b in sorted(edges.items()):
+        if b not in names:
+            out.append(issue("ref-unknown", a,
+                             "把「%s」指给了 `%s` —— 它不是已安装的 skill（也可能是工具名，确认一下）"
+                             % (topic, b)))
+            continue
+        back = edges.get((topic, b))
+        if back == a:
+            out.append(issue("exclusion-cycle", a,
+                             "「%s」归属成环：%s 说用 %s，%s 又说用 %s" % (topic, a, b, b, a)))
+        elif back and back != b:
+            out.append(issue("exclusion-conflict", a,
+                             "「%s」归属冲突：%s→%s，但 %s→%s" % (topic, a, b, b, back)))
+        elif back is None and topic not in _plain(desc_of.get(b, "")):
+            out.append(issue("exclusion-dangling", a,
+                             "把「%s」指给 %s，但 %s 的描述里没有这个主题" % (topic, b, b)))
+
+    # 2) 事实冲突：同一个键写了不同值
+    facts = {}
+    for s in skills:
+        for m in FACT_RE.finditer(s["text"]):
+            key, val = m.group(1), m.group(2).strip().strip("`\"'")
+            val = val.rstrip(".,;")
+            if not val or val.startswith(("$", "%", "<", "{")):
+                continue
+            facts.setdefault(key, {}).setdefault(val, set()).add(s["dir"])
+    for key, vals in sorted(facts.items()):
+        if len(vals) < 2:
+            continue
+        who = "；".join("%s ← %s" % (v, ", ".join(sorted(ss)))
+                       for v, ss in sorted(vals.items()))
+        involved = sorted({d for ss in vals.values() for d in ss})
+        out.append(issue("fact-conflict", involved[0],
+                         "%s 在不同 skill 里取值不同，至少一处已过期：%s" % (key, who)))
+
+    # 3) 指令冲突：同一开关，一处必须、一处禁止
+    stance = {}
+    for s in skills:
+        for line in s["text"].splitlines():
+            flags = FLAG_RE.findall(line)
+            if not flags:
+                continue
+            must = bool(MUST_RE.search(line))
+            ban = bool(BAN_RE.search(line))
+            if must == ban:      # 都没提，或同时出现（自相矛盾，另报）
+                if must and ban:
+                    out.append(issue("self-contradiction", s["dir"],
+                                     "同一行同时说必须和禁止：%s" % line.strip()[:80]))
+                continue
+            for f in flags:
+                stance.setdefault(f, {}).setdefault("必须" if must else "禁止", set()).add(s["dir"])
+    for flag, groups in sorted(stance.items()):
+        if "必须" in groups and "禁止" in groups:
+            a = sorted(groups["必须"])
+            b = sorted(groups["禁止"])
+            out.append(issue("flag-conflict", a[0],
+                             "`%s` 一处要求必须用（%s），另一处禁止用（%s）"
+                             % (flag, ", ".join(a), ", ".join(b))))
+
+    # 4) 自身矛盾：自称默认 dry-run，却给了 --apply 的例子且没说"显式开启"
+    for s in skills:
+        text = s["text"]
+        if not text:
+            continue
+        if not re.search(r"默认[^\n]{0,12}(dry-?run|不写入|只读|不发送)", text, re.I):
+            continue
+        if "--apply" not in text:
+            continue
+        if re.search(r"(显式|明确|手动|需要|确认)[^\n]{0,24}--apply"
+                     r"|--apply[^\n]{0,24}(才|确认|显式|手动)", text, re.I):
+            continue
+        out.append(issue("self-contradiction", s["dir"],
+                         "自称默认 dry-run，但正文用 --apply 却没强调「显式开启」"))
+    return out
+
+
 def diff_baseline(current, baseline_path):
     try:
         with open(baseline_path, encoding="utf-8") as fh:
@@ -445,6 +574,15 @@ var pairs = [['旧文本','新文本'], ['旧2','新2']];
 ```
 """, ["scripts/run.py"])
 
+    # —— 逻辑矛盾样本 ——
+    mk("cyc-a", "---\nname: cyc-a\ndescription: 当用户要验证归属循环时使用，这个样本把「翻译」推给 cyc-b，而 cyc-b 又推回来。\n---\n\n不要用于翻译（用 cyc-b）。\n")
+    mk("cyc-b", "---\nname: cyc-b\ndescription: 当用户要验证归属循环时使用，它把「翻译」推回 cyc-a，形成闭环。\n---\n\n不要用于翻译（用 cyc-a）。\n")
+    mk("fact-a", "---\nname: fact-a\ndescription: 当用户要验证事实冲突时使用，这里写的 DSH_HOME 与 fact-b 里的不一致。\n---\n\nDSH_HOME = D:\\\\dsh-a\\\\home\n")
+    mk("fact-b", "---\nname: fact-b\ndescription: 当用户要验证事实冲突时使用，这里写的 DSH_HOME 与 fact-a 里的不一致。\n---\n\nDSH_HOME = D:\\\\dsh-b\\\\home\n")
+    mk("flag-a", "---\nname: flag-a\ndescription: 当用户要验证开关冲突时使用，这里要求必须加 --apply 才算执行。\n---\n\n必须加 `--apply`。\n")
+    mk("flag-b", "---\nname: flag-b\ndescription: 当用户要验证开关冲突时使用，这里禁止使用 --apply，与 flag-a 相反。\n---\n\n禁止 `--apply`。\n")
+    mk("dangling", "---\nname: dangling\ndescription: 当用户要验证归属落空时使用，它把「排版」指给一个根本不存在的 skill。\n---\n\n不要用于排版（用 ghost-skill）。\n")
+
     with open(idx, "w", encoding="utf-8") as fh:
         fh.write("- [[good-skill]]\n- [[no-false-link]]\n- [[gone-skill]]\n")
 
@@ -454,6 +592,7 @@ var pairs = [['旧文本','新文本'], ['旧2','新2']];
     issues += dup
     issues += check_links(uniq)
     issues += check_indexes(uniq, idx)
+    issues += check_contradictions(uniq)
 
     repo = os.path.join(tmp, "repo")
     os.makedirs(repo)
@@ -470,12 +609,13 @@ var pairs = [['旧文本','新文本'], ['旧2','新2']];
         "missing-skill-md", "no-frontmatter", "name-mismatch", "no-description",
         "desc-short", "duplicate-name", "desc-similar", "missing-ref",
         "desc-no-trigger", "index-stale", "catalog-missing", "catalog-stale", "catalog-path",
+        "exclusion-cycle", "fact-conflict", "flag-conflict", "ref-unknown",
     }
     got = {c for _l, c, _w, _m in issues}
     missed = sorted(expected - got)
     false_pos = [i for i in issues if i[2] in ("good-skill", "no-false-link")]
 
-    print("自检：11 个假样本，检出 %d 条问题" % len(issues))
+    print("自检：18 个假样本，检出 %d 条问题" % len(issues))
     print("应检出未检出：%s" % (missed or "无"))
     print("正常样本被误报：%s" % (false_pos or "无"))
     ok = not missed and not false_pos
@@ -510,6 +650,7 @@ def main():
     skills = uniq
     issues += check_links(skills)
     issues += check_indexes(skills)
+    issues += check_contradictions(skills)
     if a.repo:
         issues += check_repo(a.repo)
 

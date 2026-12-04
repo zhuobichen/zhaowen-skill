@@ -51,6 +51,12 @@ SEVERITY = {
     "probe-timeout": "fail",
     "probe-protocol": "fail",
     "probe-tools-fail": "fail",
+    # 逻辑矛盾
+    "server-duplicate": "warn",
+    "server-enabled-conflict": "warn",
+    "transport-conflict": "warn",
+    "env-conflict": "warn",
+    "tool-collision": "info",
 }
 
 
@@ -125,6 +131,7 @@ def patch_files(profile_dir):
 
 
 def collect_servers(profile_dir):
+    """返回 name -> server，并保留同一 name 的全部声明（decls），供矛盾检查用。"""
     servers = {}
     for path in patch_files(profile_dir):
         for entry in iter_plugin_entries(load_yaml(path)):
@@ -134,8 +141,7 @@ def collect_servers(profile_dir):
             name = cfg.get("serverName") or entry.get("id")
             if not name:
                 continue
-            servers[name] = {
-                "name": name,
+            decl = {
                 "transport": cfg.get("transport", "stdio"),
                 "command": cfg.get("command"),
                 "args": [str(a) for a in (cfg.get("args") or [])],
@@ -146,6 +152,10 @@ def collect_servers(profile_dir):
                 "disabled": bool(entry.get("disabled")),
                 "source": path,
             }
+            if name in servers:
+                servers[name]["decls"].append(decl)
+            else:
+                servers[name] = dict(decl, name=name, decls=[decl])
     return servers
 
 
@@ -220,6 +230,55 @@ def static_checks(srv, environ):
     # 已禁用的 server 不启用，配置问题不构成故障——降级成提示，避免噪音
     if srv.get("disabled"):
         out = [("info", c + "-disabled", m + "（该 server 已 disabled，可忽略）") for _l, c, m in out]
+    return out
+
+
+def check_contradictions(servers, probes=None):
+    """MCP 侧的逻辑矛盾：同名多声明、字段自相矛盾、env 冲突、跨 server 同名工具。"""
+    out = []
+    for name, srv in sorted(servers.items()):
+        decls = srv.get("decls") or []
+        if len(decls) < 2:
+            continue
+        shapes = {(d["transport"], str(d["command"]), tuple(d["args"]), d["disabled"]) for d in decls}
+        if len(shapes) > 1:
+            out.append(issue("server-duplicate",
+                             "同名声明 %d 份且内容不同，生效的取决于 patch 顺序：%s"
+                             % (len(decls), "；".join(os.path.basename(str(d["source"]))
+                                                      for d in decls))))
+        if len({d["disabled"] for d in decls}) > 1:
+            out.append(issue("server-enabled-conflict",
+                             "同名声明里既有启用又有禁用，实际是否启用说不清"))
+
+    for name, srv in sorted(servers.items()):
+        t = str(srv.get("transport") or "").lower()
+        if t == "stdio" and srv.get("url"):
+            out.append(issue("transport-conflict", "transport=stdio 却配了 url（stdio 不用 url）"))
+        if t in ("streamable-http", "http", "sse") and (srv.get("command") or srv.get("args")):
+            out.append(issue("transport-conflict",
+                             "transport=%s 却配了 command/args（远端 transport 不启动本地进程）" % t))
+
+    seen = {}
+    for name, srv in servers.items():
+        for k, v in (srv.get("env") or {}).items():
+            if ENV_REF_RE.match(str(v).strip()):
+                continue
+            seen.setdefault(k, {}).setdefault(str(v), set()).add(name)
+    for k, vals in sorted(seen.items()):
+        if len(vals) < 2:
+            continue
+        who = "；".join("%s ← %s" % (v, ", ".join(sorted(ns))) for v, ns in sorted(vals.items()))
+        out.append(issue("env-conflict", "env %s 在不同 server 上取值不同：%s" % (k, who)))
+
+    if probes:
+        owners = {}
+        for name, p in probes.items():
+            for tool in p.get("toolNames") or []:
+                owners.setdefault(tool, set()).add(name)
+        for tool, names in sorted(owners.items()):
+            if len(names) > 1:
+                out.append(issue("tool-collision",
+                                 "工具名 `%s` 同时出现在 %s" % (tool, ", ".join(sorted(names)))))
     return out
 
 
@@ -326,7 +385,9 @@ def probe(srv, environ, timeout=25.0):
             return {"ok": False, "code": "probe-tools-fail",
                     "error": "tools/list 报错：%s" % json.dumps(tools["error"], ensure_ascii=False)[:200]}
         n = len(((tools.get("result") or {}).get("tools") or []))
-        return {"ok": True, "ms": ms, "tools": n,
+        names = [t.get("name") for t in ((tools.get("result") or {}).get("tools") or [])
+                 if isinstance(t, dict) and t.get("name")]
+        return {"ok": True, "ms": ms, "tools": n, "toolNames": names[:200],
                 "serverInfo": (result.get("serverInfo") or {}).get("name"),
                 "protocolVersion": result.get("protocolVersion")}
     finally:
@@ -512,6 +573,32 @@ def selftest():
                    "command": py, "args": [fake, "good"],
                    "env": {"SOME_TOKEN": "process.env.DOES_NOT_EXIST_XYZ"}},
     })
+    # 矛盾样本
+    cfg["insert"].append({
+        "id": "fake-dup", "name": MCP_PLUGIN,
+        "config": {"serverName": "fake-dup", "transport": "stdio",
+                   "command": py, "args": [fake, "good"]},
+    })
+    cfg["insert"].append({
+        "id": "fake-dup-2", "name": MCP_PLUGIN,
+        "config": {"serverName": "fake-dup", "transport": "stdio",
+                   "command": py, "args": [fake, "notools"]},
+    })
+    cfg["insert"].append({
+        "id": "fake-env-1", "name": MCP_PLUGIN,
+        "config": {"serverName": "fake-env-1", "transport": "stdio",
+                   "command": py, "args": [fake, "good"], "env": {"REGION": "ap-guangzhou"}},
+    })
+    cfg["insert"].append({
+        "id": "fake-env-2", "name": MCP_PLUGIN,
+        "config": {"serverName": "fake-env-2", "transport": "stdio",
+                   "command": py, "args": [fake, "good"], "env": {"REGION": "ap-shanghai"}},
+    })
+    cfg["insert"].append({
+        "id": "fake-transport", "name": MCP_PLUGIN,
+        "config": {"serverName": "fake-transport", "transport": "stdio",
+                   "command": py, "args": [fake, "good"], "url": "https://example.com/mcp"},
+    })
     with open(os.path.join(prof, "cordis.patch.yml"), "w", encoding="utf-8") as fh:
         fh.write("")
         json_text = json.dumps(cfg)
@@ -526,24 +613,29 @@ def selftest():
     environ.pop("DOES_NOT_EXIST_XYZ", None)
     checks = {n: static_checks(s, environ) for n, s in servers.items()}
     probes = {}
-    for n in ("fake-good", "fake-hang", "fake-crash", "fake-notools"):
+    for n in ("fake-good", "fake-hang", "fake-crash", "fake-notools",
+              "fake-dup", "fake-dup-2"):
         if n in servers:
             probes[n] = probe(servers[n], environ, timeout=6)
+    contradictions = check_contradictions(servers, probes)
+    cont_codes = {c for _l, c, _m in contradictions}
+    checks["（跨 server）"] = contradictions
 
     got_static = {c for v in checks.values() for _l, c, _m in v}
     hard_static = {c for v in checks.values() for l, c, _m in v if l == "fail"}
     checks_ok = (
-        len(servers) == 6
+        len(servers) == 10
         and "env-missing" in got_static
-        and "env-missing-disabled" in got_static          # 禁用 server 的缺变量被降级
-        and "env-missing" in hard_static                  # 启用 server 的缺变量仍是 fail
+        and "env-missing-disabled" in got_static
+        and "env-missing" in hard_static
         and probes.get("fake-good", {}).get("ok") is True
         and probes["fake-good"].get("tools") == 2
         and probes.get("fake-hang", {}).get("code") == "probe-timeout"
         and probes.get("fake-crash", {}).get("code") == "probe-startup"
         and probes.get("fake-notools", {}).get("code") == "probe-tools-fail"
+        and {"server-duplicate", "env-conflict", "transport-conflict"} <= cont_codes
     )
-    print("自检：6 个假 server（good / hang / crash / notools / missing-env / disabled）")
+    print("自检：11 个假 server（含 disable / 重复声明 / env 冲突 / transport 矛盾）")
     print("  采集到 server：%d" % len(servers))
     print("  静态检出：%s" % (sorted(got_static) or "无"))
     for n in ("fake-good", "fake-hang", "fake-crash", "fake-notools"):
@@ -578,9 +670,13 @@ def main():
     servers = {}
     for prof in ("web", "headless"):
         d = os.path.join(profiles, prof)
-        if os.path.isdir(d):
-            for n, s in collect_servers(d).items():
-                servers.setdefault(n, s)
+        if not os.path.isdir(d):
+            continue
+        for n, s in collect_servers(d).items():
+            if n in servers:
+                servers[n]["decls"].extend(s.get("decls") or [])
+            else:
+                servers[n] = s
     if not servers:
         raise SystemExit("没有在 profile 的 cordis*.yml 里找到 MCP server 定义")
 
@@ -622,6 +718,10 @@ def main():
         usage = usage_stats(probe_script, home, audit_pkg)
 
     keys = issue_keys(checks, probes)
+    contradictions = check_contradictions(servers, probes)
+    if contradictions:
+        checks.setdefault("（跨 server / 自身矛盾）", []).extend(contradictions)
+        keys |= {"%s|%s|%s" % ("（跨 server）", c, m) for _l, c, m in contradictions}
     delta = diff_baseline(keys, a.baseline) if a.baseline else None
     print(render([servers[n] for n in order], checks, probes, usage, delta))
 

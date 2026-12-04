@@ -35,7 +35,21 @@ python $S --fail-on warn                # 有警告也返回 1
 
 本机 14 个 server，其中 4 个 `disabled: true`（tencent-cos / tencent-ima / tencent-tat / tencent-qqmail-full）。
 
-## 三、查什么
+## 三、逻辑矛盾（v3 新增）
+
+| 类型 | 判定 | 为什么算矛盾 |
+|---|---|---|
+| `server-duplicate` | 同一个 `serverName` 有多份声明且 `transport/command/args/disabled` 不同 | 谁生效取决于 patch 顺序，等于配置有歧义 |
+| `server-enabled-conflict` | 同名声明里一份 enable、一份 `disabled: true` | 实际是否启动说不清 |
+| `transport-conflict` | `stdio` 却配了 `url`；或 `http(s)` 却配了 `command/args` | 字段与传输方式互斥 |
+| `env-conflict` | 同一 env 变量在两个 server 上是不同**字面值**（都写 `process.env.X` 不算） | 同一个名字两套含义，迟早踩坑 |
+| `tool-collision` | 两个 server 暴露同名工具（需 `--probe`） | 调用时无法确定打到哪个 |
+
+跨 profile（web / headless）的同名声明也会合并进 `decls` 一起比——
+同 specs 的重复声明不算问题（本机就有 5 个 server 在两个 profile 各声明一次，spec 相同）。
+
+## 四、查什么（配置）
+
 
 | 类别 | 检查 | 级别 |
 |---|---|---|
@@ -52,7 +66,7 @@ python $S --fail-on warn                # 有警告也返回 1
 **已禁用的 server**：配置问题一律降级成 `info`（`env-missing-disabled`），探活跳过并标「已禁用」。
 不这么做的话，4 个禁用 server 会持续刷 4 条 fail，周报就没人看了。
 
-## 四、五个真坑（都是实测）
+## 五、五个真坑（都是实测）
 
 1. **`!!js process.env.X` 不是普通字符串**。`yaml.safe_load` 直接炸；给 `SafeLoader` 注册通配构造器后
    拿到的是字面量 `process.env.X`，**必须再解析**，否则缺密钥会被当成"有值"放过去（v1 就是这个假阴性）。
@@ -62,7 +76,7 @@ python $S --fail-on warn                # 有警告也返回 1
 4. **超时要杀进程树**。Windows 上 `proc.kill()` 留下子进程，会一直占着端口/CPU；现在用 `taskkill /T /F`。
 5. **`disabled: true` 的 server 不是故障**。见上节。
 
-## 五、自检覆盖什么
+## 六、自检覆盖什么
 
 `--selftest` 会真的起 6 个假 server，验证：
 
@@ -77,7 +91,7 @@ python $S --fail-on warn                # 有警告也返回 1
 
 工具改过之后先跑它；PASS 再信报告。
 
-## 六、分工
+## 七、分工
 
 | 想做 | 用 |
 |---|---|
