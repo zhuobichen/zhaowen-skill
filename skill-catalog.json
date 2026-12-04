@@ -149,6 +149,14 @@
       "upstream": null
     },
     {
+      "name": "doubao-session-management",
+      "path": "doubao-session-management/",
+      "display_name": "Doubao Session Management",
+      "short_description": "Export Doubao desktop sessions, build an activity timeline, prune stale ones",
+      "ui_metadata": null,
+      "upstream": null
+    },
+    {
       "name": "dsh-session-viewer",
       "path": "dsh-session-viewer/",
       "display_name": "DSH Session Viewer",
