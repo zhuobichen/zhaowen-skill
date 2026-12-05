@@ -1,6 +1,6 @@
 ---
 name: mathmodeling-audit
-description: 数学建模竞赛交付前的审计与校验，兼方法选择。当用户要检查论文数值一致性、结果提交表反算、陈旧数值残留、论文结构完整性（图注/表注/编号/表格列数），或在交稿前问「这稿能不能交 / 数对不对 / 有没有前后矛盾」，或不确定该用哪个模型/方法时使用。配套 mathmodeling MCP 工具（20 个）：审计类 audit_claims / scan_stale / scan_orphan_numbers / verify_tables / audit_paper_structure / validate_paper_format / audit_paper；能力类 normalize_paper / extract_pdf_text / export_paper / run_python / search_papers / web_search / search_knowledge / index_knowledge；知识库 wiki_search / wiki_read / wiki_index / wiki_lint。
+description: 数学建模竞赛交付前的审计与校验，兼方法选择。当用户要检查论文数值一致性、结果提交表反算、陈旧数值残留、论文结构完整性（图注/表注/编号/表格列数），或在交稿前问「这稿能不能交 / 数对不对 / 有没有前后矛盾」，或不确定该用哪个模型/方法时使用。配套 mathmodeling MCP 工具（21 个）：审计类 audit_claims / scan_stale / scan_orphan_numbers / verify_tables / audit_paper_structure / validate_paper_format / audit_paper / paper_style_audit；能力类 normalize_paper / extract_pdf_text / export_paper / run_python / search_papers / web_search / search_knowledge / index_knowledge；知识库 wiki_search / wiki_read / wiki_index / wiki_lint。
 ---
 
 # 数模交付审计
@@ -30,10 +30,6 @@ description: 数学建模竞赛交付前的审计与校验，兼方法选择。�
 - 不确定该用哪个模型 → `wiki_search("评价类题")` 或 `wiki_read("方法总览")`
 - 想知道某方法什么时候会翻车 → 读它的「要点」段（那里写的是判据，不是步骤）
 - 记得踩过某个坑 → `search_knowledge(..., link="rag")`，命中片段会带 `wiki_page` 字段
-
-**已知事故清单在 [`references/errors.md`](references/errors.md)**：A–F 六类（判据取错参照物、幂等性、交付物静默降级、
-陈旧数值、表格列数、题目摄入的坑），每条都来自 2022 A 题 / 2022 B 题 / 2026 研赛 D 题的真实跑批，
-不是编出来的清单。遇到"改了又改还是不对"时先翻它。
 
 **返回里 `weak=true` 就换词重查**——那表示首个命中低于 0.5，属于弱相关，
 别把它当答案用。实测相关内容多在 0.6–0.85。
@@ -180,3 +176,84 @@ sum_bound   分组求和不超过上限     {"type":"sum_bound","sheet":"Q4","gr
    「图注数 = 图数」与编号；但**图注写得对不对、图里画的是不是那组数据，仍需人看一遍**。
 
 三问都过了，才算"可以交"。
+
+---
+
+## 六、实操中踩到的坑（2026-12 赛道 A 实测，全部确认过）
+
+这些不是理论提醒，是那次真跑出来的报错，下一轮直接绕开。
+
+### 6.1 直接调 Python API 时，claims 必须是 `Claim` 实例
+
+MCP 的 `audit_paper(claims=[{...}])` 内部会做 `Claim(**x)`，所以传 dict 没问题；
+但如果你 `from app.audit.claims import audit_claims` 直接调，传 dict 会报
+`AttributeError: 'dict' object has no attribute 'match'`。自己写脚本时用 `Claim(...)`。
+
+### 6.2 `validate_paper_format` 返回的是元组
+
+`report, meta = validate_paper_format(md, work_dir=...)`，不是单返回值。
+（`audit_paper_structure` 返回单个 report，两个工具不一致。）
+
+### 6.3 Unicode 减号会让数值匹配全线失效
+
+论文里写 `−0.412`（U+2212）时，`audit_claims` 报"论文中找不到 '-0.412'"。
+论文里的数字统一用 ASCII `-`；中文破折号另说，别混进数值。
+
+### 6.4 authority 与 expect 必须同精度、同舍入
+
+`f"{1.4075:.3f}"` 得到 `1.407`（二进制浮点），论文写 `1.408` 就报 FAIL。
+用 `Decimal(str(x)).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)` 统一，
+并且**论文按权威值的精度写**——不要一个写 0.886、一个写 0.88583。
+
+### 6.5 图注：写在图片**上方**，从行首开始，alt 文本别太短
+
+- `audit_paper_structure` 只认行首的 `**图 N：...**`（半角/全角冒号都行），数它和图数对不对；
+- `validate_paper_format` 的 PaperValidator **只往图片前面看 150 字符**找"图 N"，
+  且要求 alt 文本 ≥5 字。图注写在图片下方会在两条规则里同时踩雷（报"缺少图号标注"+"图注文字过短"）。
+- 稳妥写法：
+
+```markdown
+**图 1：化合物差异火山图（FDR<0.05 共 83 项）**
+
+![图1 化合物差异火山图](fig/fig01_volcano.png)
+```
+
+### 6.6 参考文献要写成 `[n] 作者, 年份, [J] 标题. …`
+
+PaperValidator 的参考文献正则要求**类型标识落在第一个句点之前**、年份在同一段里：
+
+- ✅ `[1] Benjamini Y, Hochberg Y, 1995, [J] Controlling the false discovery rate. JRSS-B, 57(1): 289-300.`
+- ❌ `[1] Benjamini Y, Hochberg Y. Controlling…[J]. JRSS-B, 1995.`（正则只匹配到第一个 ". " 就停）
+
+`[DB/OL]` **不在白名单**（只认 `[J]/[C]/[M]/[D]`），数据集类文献会留一条告警——
+接受它并写进交付说明，而不是硬改成错误类型。
+
+### 6.7 必填章节是硬清单
+
+`PaperValidator.REQUIRED_SECTIONS` = 摘要 / 问题重述 / 问题分析 / 模型假设 / 符号说明 /
+数据预处理 / 模型建立与求解 / 敏感性分析 / 模型评价与改进 / 参考文献。
+缺任何一个都是 error，不是 warning。数模论文按这十节搭骨架最省事。
+
+### 6.8 退化率的符号，两处都要对
+
+"变差"的量化用 `deg = (base − new)/|base|`（正=更差）。写论文时准确率下降习惯写成负数
+（`−2.5%`），于是 claims 的 `expect` 必须带负号，否则工具按数字边界匹配会报"找不到 2.5"。
+**同一条数在脚本、论文、claims 三处的符号必须一致。**
+
+### 6.9 转 docx 之后再跑一次结构审计
+
+`pandoc/pypandoc` 转 docx 后，用 `audit_paper_structure(md, docx_path="paper.docx")`
+把"docx 表格数 vs md 表格数"也验一遍（本次 9 张表一致）。只看 md 会漏掉转换丢表。
+
+### 6.10 成稿规范用 paper_style_audit，别和数值审计混着跑
+
+`paper_style_audit(md_path)` 查的是"像不像数模论文"：摘要 300–800 字且含数字、关键词 5–7 个、
+骨架十节齐全、图题在**图下方**、表题在**表上方**、图号连续且每张被正文引用、独立公式有编号、
+符号说明有表、参考文献 ≥5 条带年份、语言禁区与超长段落。这些在 `validate_paper_format` 里查不全。
+顺序建议：`paper_style_audit` → `audit_claims` → `audit_paper_structure` → `validate_paper_format`。
+
+### 6.11 审计通过 ≠ 结论正确
+
+本次 51 条 claim 全 pass，但 pass 只说明"论文里的数和计算产物一致"。
+数值的**意义**（比如 R² 为负时该怎么解读、阈值选 median 还是 mean）仍要人来判断——
+工具管一致性，不管对错。
