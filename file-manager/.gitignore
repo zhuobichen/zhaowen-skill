@@ -1,0 +1,2 @@
+# Local audit artifacts may contain server inventory, credentials, and host data.
+outputs/

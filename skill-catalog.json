@@ -181,6 +181,14 @@
       "upstream": null
     },
     {
+      "name": "file-manager",
+      "path": "file-manager/",
+      "display_name": "File Manager",
+      "short_description": "Local + SSH file management with ACL sharing, sandbox and audit",
+      "ui_metadata": null,
+      "upstream": null
+    },
+    {
       "name": "hv-analysis",
       "path": "hv-analysis/",
       "display_name": "Horizontal-Vertical Analysis",
