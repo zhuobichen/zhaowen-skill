@@ -1,167 +1,143 @@
-# zhaowen-dsh
+# zhaowen-skill
 
-赵文自己的 **DeepSeek Harness（DSH）** 插件与工具集：**27 个包**，覆盖会话管理、沙箱与权限、生图生视频、跨工具会话迁移、远程执行、若干 MCP 桥接，以及一个 TUI 前端和一个独立终端客户端。
+可复用 Skill 集合（Claude Code / Agent Skill 格式）。
 
-> ⚠️ **开发门禁（必读）**：[`docs/门禁-等待与取消.md`](docs/门禁-等待与取消.md)
->
-> 任何**可能长时间不返回**的工具，都必须满足两条铁律：
-> **① 每一个 await 都有「无论如何都会结束」的兜底；② 每个工具都接 `exec.signal`。**
-> 两次真实事故（`host_exec` 挂死 QQ 会话、`generate_video` 生成成功却永不返回）都出在这两条上。
-> 提交前跑：`node scripts/check-await-safety.mjs`（退出码 1 = 有 [必错]）。
->
-> 另有一条**改名门禁**：`node scripts/check-plugins.mjs`（CI 里也跑）会核对每个包的
-> `cordis.patch.yml` 引用的模块名 —— 改名只改 `package.json`、漏改 patch，重启后插件会
-> `enabled:true` 但 `fiberPhase:null`（工具消失、面板 404，启动日志里很不显眼）。
+目录分两类：**自制**（下面前两节）与**别人做的、上游迁入**（「上游迁入的第三方 Skill」一节）。
+第三方目录的版权归上游作者，每个目录内都带上游 `LICENSE`；只给链接不存内容的见
+[`INDEXED_SKILLS.md`](INDEXED_SKILLS.md)。
 
-| 目录 | 包名 | 是什么 |
-|---|---|---|
-| [`packages/dsh-balance`](packages/dsh-balance) | `@zhuobichen/dsh-balance` | **DSH 插件**：DeepSeek 账户余额作为输入框上方的一行（宿主半身：只读路由 + `/bal` 命令 + TUI `\${balance}` 槽位；**客户端半身也在本包内** `client/client.js`）。移植自 Claude Code 的 `deepseek-balance` mod |
-| [`packages/dsh-moon-band`](packages/dsh-moon-band) | `@zhuobichen/dsh-moon-band` | **DSH 插件**：输入框上方一行月光——月相 + 月龄 + 一句古诗（宿主半身：读 46167 句语料、算月相、`GET /dsh-moon-band/line`、`/moon` 开关；**客户端半身也在本包内**）。移植自 Claude Code 的 `moon-band` mod |
-| [`packages/dsh-novel-pane`](packages/dsh-novel-pane) | `@zhuobichen/dsh-novel-pane` | **DSH 插件**：在会话里开一间可折叠的读书窗格（宿主半身：读文件、分页、记位置、`GET /dsh-novel-pane/state`、`/novel` 命令；**客户端半身也在本包内**）。移植自 Claude Code 的 `novel-pane` mod |
-| [`packages/dsh-image-gen`](packages/dsh-image-gen) | `@zhuobichen/dsh-image-gen` | **DSH 插件**：agent 生图工具（`generate_image` / `edit_image` / `image_gen_status`，经 CDP 驱动本机豆包桌面版；**客户端半身也在本包内**，把工具卡片画成内联图片） |
-| [`packages/dsh-deliverables-index`](packages/dsh-deliverables-index) | `@zhuobichen/dsh-deliverables-index` | **DSH 插件**：文档总览（宿主半身：`GET /dsh-deliverables/list`、`POST /dsh-deliverables/open`；**客户端半身也在本包内**，悬浮面板） |
-| [`packages/dsh-team`](packages/dsh-team) | `@zhuobichen/dsh-team` | **DSH 插件**：多 Agent 团队编排（顺序接力 loop + DAG 图编排），角色化 agent 协作 |
-| [`packages/dsh-cc-tui`](packages/dsh-cc-tui) | `dsh-cc-tui` | **DSH 插件**：Claude Code 风格的交互式 TUI 入口（基于移植的 Ink core） |
-| [`packages/dsh-term`](packages/dsh-term) | `dsh-term` | **独立的终端客户端**（不是插件）：像 Claude Code 一样住在终端的 DSH 前端 |
-| [`packages/dsh-import`](packages/dsh-import) | `@zhuobichen/dsh-import` | **DSH 插件**：把 Claude Code / Codex 的本地会话导入 DSH（扫描 + 导入 + 用 DSH 自己的还原器校验） |
-| [`packages/dsh-remote-exec`](packages/dsh-remote-exec) | `@zhuobichen/dsh-remote-exec` | **DSH 插件**：把任务推到常开的腾讯云服务器上跑——远端执行、后台作业、双向传文件 |
-| [`packages/dsh-agent-supervisor`](packages/dsh-agent-supervisor) | `@zhuobichen/dsh-agent-supervisor` | **DSH 插件**：主管 Agent，管理其它会话（派活 / 查状态 / 改名 / 记记忆），设计上没有删除能力 |
-| [`packages/dsh-agent-dispatch`](packages/dsh-agent-dispatch) | `@zhuobichen/dsh-agent-dispatch` | **DSH 插件**（纯 ESM 无构建）：判断一件事该单 Agent 做还是派子 Agent，带成本量级与渐进式披露路线 |
-| [`packages/dsh-plugin-gate`](packages/dsh-plugin-gate) | `@zhuobichen/dsh-plugin-gate` | **DSH 插件**：会话级插件闸门——默认全量注入，开闸后只注入指定插件的能力 |
-| [`packages/dsh-sandbox-grant`](packages/dsh-sandbox-grant) | `@zhuobichen/dsh-sandbox-grant` | **DSH 插件**：为指定会话切换沙箱模式（提权/降权），带审计与升级守卫；附 `host_exec`（绕过沙箱子进程隔离，按会话授权） |
-| [`packages/dsh-capability-audit`](packages/dsh-capability-audit) | `@zhuobichen/dsh-capability-audit` | **DSH 插件**（纯 ESM 无构建）：能力体检——skill 触发率、MCP 健康度、工具成功率，附建议 |
-| [`packages/dsh-kimi-bridge`](packages/dsh-kimi-bridge) | `@zhuobichen/dsh-kimi-bridge` | **DSH 插件**（纯 ESM 无构建）：DSH ↔ Kimi Code 会话迁移（列会话 / 导出 / 导入） |
-| [`packages/dsh-zcode-bridge`](packages/dsh-zcode-bridge) | `@zhuobichen/dsh-zcode-bridge` | **DSH 插件**：DSH ↔ ZCode 双向会话迁移；写库默认 dry-run、写前备份、单事务、ZCode 在跑就拒绝 |
-| [`packages/dsh-web-search-yuanbao`](packages/dsh-web-search-yuanbao) | `@zhuobichen/dsh-web-search-yuanbao` | **DSH 插件**：腾讯元宝搜索作为 `ctx.web` 的搜索提供方，可回落到 DeepSeek 搜索 |
-| [`packages/dsh-theme-kaguya-hime`](packages/dsh-theme-kaguya-hime) | `@zhuobichen/dsh-theme-kaguya-hime` | **DSH 主题**：超时空辉夜姬皮肤——蜡笔绘本背景、Q 版八千代头像、`TSUKUYOMI STAGE` 字标、冷蓝白配色（只换颜色 token，不动布局） |
-| [`packages/dsh-client-ui-voice`](packages/dsh-client-ui-voice) | `@zhuobichen/dsh-client-ui-voice` | **DSH 插件**（只有客户端半身）：输入框工具行的麦克风按钮——语音转草稿，从不自动发送 |
-| [`packages/dsh-craft-anything`](packages/dsh-craft-anything) | `@zhuobichen/dsh-craft-anything` | **DSH 插件**（配置型）：通过 MCP 接入 [Craft Anything](https://github.com/storytold/craft-anything) 的净室逆向引擎——315 个检查工具、Study→Build→Check→Ready 复刻流水线 |
-| [`packages/dsh-tencent-mcp`](packages/dsh-tencent-mcp) | `@zhuobichen/dsh-tencent-mcp` | **DSH 插件**（配置型）：腾讯 MCP 全家桶——腾讯文档（HTTP）、QQ 邮箱 IMAP、CVM、TAT、COS、IMA；凭据走 `.env`，按行启停 |
-| [`packages/dsh-zotero-mcp`](packages/dsh-zotero-mcp) | `@zhuobichen/dsh-zotero-mcp` | **DSH 插件**（配置型）：接 Zotero 插件 `zotero-mcp-plugin` 的本地 MCP 服务，工具注册为 `mcp__zotero__*` |
-| [`packages/dsh-weflow-mcp`](packages/dsh-weflow-mcp) | `@zhuobichen/dsh-weflow-mcp` | **DSH 插件**（配置型）：接 WeFlow CLI 自带的 MCP——本机微信聊天、收藏、公众号日报、知识库、朋友圈、微信读书 |
-| [`packages/dsh-rea-video`](packages/dsh-rea-video) | `@zhuobichen/dsh-rea-video` | **DSH 插件**：接 rea-video CLI——逐镜头判断视频是实拍/AI/3D/代码做的，产出带证据的 report.html 与复刻方案 |
-| [`packages/dsh-design-workbench`](packages/dsh-design-workbench) | `@zhuobichen/dsh-design-workbench` | **DSH 插件**（宿主 + 客户端两半）：前端设计工作台——把本机已有的八种真实设计样式做成可横向对比的卡片（同一块迷你界面换皮），点一下复制「引用给 AI」的整段 token，或「选中它」落盘让 AI 用 `design_style` 直接读到 |
-| [`packages/dsh-mowan-console`](packages/dsh-mowan-console) | `@zhuobichen/dsh-mowan-console` | **DSH 插件**（宿主 + 客户端两半）：按**会话**软注入提示词 + 按**会话**切换模型，带「破甲工作台」Web 标签页实时显示哪个会话被改了什么；改动全部落 `changes.jsonl` 审计。不动宿主源码、不碰审批与沙箱 |
-| [`packages/dsh-one`](packages/dsh-one) | `@zhuobichen/dsh-one` | **DSH 插件**（宿主 + 客户端两半）：**一号**——DSH 的唯一入口。收下你说的事，先查会话知识图谱（标题 / 关键词 / 目录 / 摘要）挑最合适的会话派出去，再由后台监管盯着干完；新开会话必须经审批（面板按钮或 `/one allow`，命令走宿主、不经模型）。一号模式下左侧栏整条收起，已有会话退化成面板里的一份列表 |
-| [`packages/dsh-schedule-badges`](packages/dsh-schedule-badges) | `@zhuobichen/dsh-schedule-badges` | **DSH 插件**（宿主 + 客户端两半）：给「自动化任务」列表每行补 `工作区 · 会话` 徽章——投递目标与会话关联分开画（后者对应会话旁的 ⏰ 标记），不用点进去才知道任务投给谁；附 `/retarget` 管理路由，可把任务改成投给任意已有会话 |
-| [`packages/dsh-session-finder`](packages/dsh-session-finder) | `@zhuobichen/dsh-session-finder` | **DSH 插件**（宿主 + 客户端两半）：会话检索器——自建 SQLite FTS5 索引（中文 **bigram + 首字** 分词，绕开 `unicode61` 把整串汉字当一个 token 的坑）+ **JEV 判意图**（话题/原句/工具/时间窗口）→ 查询计划；BM25 × 时间衰减 × 覆盖度，按会话分组给片段。AI 侧是两层渐进式披露：`session_find`（找）→ `session_read`（读上下文）；UI 有侧栏面板与对话标签 |
+## 自制 Skill
 
-带界面的插件是**一个包两半**：宿主半身（`main` / `exports["."]`）算数，客户端半身（`exports["./client"]` +
-`dsh.client.platform=web`）画界面。两半在同一个包里，**装一次就够**——DSH 会从同一个 manifest 里
-同时找到宿主入口和浏览器 bundle。
+`clz` 标记的是本人在另一台机器上的产出；`ylx` 标记的见下一节（他人产出、已标明归属）。
 
-`dsh-client-ui-voice` 是唯一的例外：它只有客户端半身（麦克风按钮只需在浏览器里录音，不需要宿主做事）。
+| Skill | 目录 | 用途 |
+|-------|------|------|
+| 英雄联盟「海克斯大乱斗」（海斗/ARAM） | [`aram-mayhem-assistant/`](aram-mayhem-assistant/) | 数对局、复盘单局、查符文与英雄、看趋势/画像/出装/对位/队友、跨账号对比、导出报告 |
+| docx 整页替换 | [`docx-page-replace/`](docx-page-replace/) | 在 .docx 里按**文本锚点**删掉一段正文（段落或表格行），原位插入「一图一页」的图片：把空白考核表页换成签字盖章扫描件、把整节换成扫描附件、往报告末尾插几页图。纯标准库实现（不需要 python-docx），带 `list` / `replace` / `check` 三个子命令；拒绝歧义锚点、拒绝覆盖原文件，`check` 校验 zip/XML/关系引用/图片是否超出版心。三个真踩过的坑写在 SKILL.md 里（DrawingML 命名空间、删表要补闭合标签、图宽贴满会多挤出一页） |
+| docx 转公众号（clz） | [`docx_to_mp/`](docx_to_mp/) | 把 docx 转成公众号图文并推送草稿箱：解析 → 渲染微信兼容 HTML → 推送。内容忠实保留只做样式；含横滑相册、GIF 动效、平台硬限制实测记录 |
+| 操作微信公众号后台（clz） | [`wechat_mp_ops/`](wechat_mp_ops/) | 操作微信公众号后台（mp.weixin.qq.com）：登录与扫码（stealth/chrome-direct）、草稿箱/发表记录、读取与编辑图文草稿（标题/正文）、上传图片、获取草稿 appmsgid。含 ProseMirror 编辑器**唯一可靠的正文改法**（dispatch + 点「保存为草稿」）、token 过期与自动保存陷阱、配套的配图生成（HTML→整页截图→PIL 裁剪）与日程图工具链 |
+| air-journal-intro-writing | [`air-journal-intro-writing/`](air-journal-intro-writing/) | 空气/环境类期刊 Introduction / 研究背景写作法，实证自 Atmospheric Environment（16 篇）、Aerosol and Air Quality Research（14 篇）与 Sustainability… |
+| pup-cleanup | [`pup-cleanup/`](pup-cleanup/) | 清理本机流氓软件/开机弹窗广告：找出推广告的"壳"、用官方卸载器卸、卸不动的走隔离；含自启动普查、登录后执行痕迹、按厂商识别推广家族。 |
+| dsh_messaging | [`dsh_messaging/`](dsh_messaging/) | 用官方 CLI 从外部给 DeepSeek Harness (DSH) 发消息、续接既有会话、拿结构化输出与 token 用量。 |
+| VPN 连通性排障 | [`vpn-connectivity-diagnosis/`](vpn-connectivity-diagnosis/) | VPN 连不上时的分层排障：先只读取证（代理/TUN/路由/DNS/时间/客户端日志），再用 ICMP/TCP/UDP 分层探测定位断点，最小改动修复。核心判断「ICMP 通但 UDP 不通」→ 换节点没用、要换协议；含自动选择覆盖配置、僵尸进程、Windows 完整性级别挡住 GUI 自动化等真实陷阱 |
+| 看 DSH 会话 | [`dsh-session-viewer/`](dsh-session-viewer/) | 只读直翻本机 DSH 会话文件：列会话（带侧栏分组）、全文搜索「我什么时候提过 X」、定位「会话不见了」、按轮次查看、导出 Markdown。含三个必踩坑：多帧 zstd 只解出第一帧、正文在 `data` 里、注入上下文混在 user 消息中 |
+| 豆包会话管理 | [`doubao-session-management/`](doubao-session-management/) | 豆包桌面版会话的导出、时间线、批量删除：CDP 挂 9222 从 DOM 抓正文+`<TIME>`、脱敏 md、来时路 HTML、按"多久没动"批量删（已验证删 270+ 个）。核心坑：正文在云端本地库只有元数据、CDP 连的是隐藏小窗口坐标全负、菜单必须用完整鼠标事件序列触发、删除间隔要够否则 NO_DIALOG |
+| 手机拍照转扫描件 | [`photo-to-scan/`](photo-to-scan/) | 把手机拍的纸页照片变成平直扫描件（扫描全能王那种观感）：自动判 0/90/180/270、纠偏、去阴影黑边、裁成 A4 比例、出 JPG/PNG/多页 PDF，红章与手写保留。纯按经典算法实现（OpenCV 透视 + 投影轮廓纠偏 + 平场去光照 + Sauvola 二值化与彩色层合成），离线可跑；附上游方案调研笔记 |
+| 用 AI 操作手机 | [`android-phone-ops/`](android-phone-ops/) | 配套 `android` MCP 操作模拟器/真机：构建装包、点界面、读层级、截图、**输入中文**、看日志，也包括"帮我在手机上干件事"这类委托。写的是流程与纪律（开工先 `status`+`prepare`、用 `wait_idle` 替 sleep、能按文字就别按坐标、发送/登录类动作先确认），工具清单不重复 MCP 的 README；**禁区**（如 QQ/微信的「空间」）在工具层强制拦截，命中就停手交回给用户 |
+| 概念问答沉淀 | [`kb-capture/`](kb-capture/) | 说一句「存知识库」即把当前对话里的概念性问答沉淀成知识库原子卡片并 push：先 `search` 判重，命中则读全文后合并、未命中则新建；卡片与索引同步放在同一次提交，写盘前做敏感与卡片规范校验 |
+| 公众号模板库 | [`mp-template-lib/`](mp-template-lib/) | 把「看到一个好排版」变成「能吃进来的可复用主题」：`extract_theme.py` 从一篇已发表文章（URL 或 HTML）反推设计令牌、组件形态与对照图，存进 `templates/<主题名>/` 供排版流程取用。触发词：套模板、反推模板、模板库、仿这个排版。不用于写文章（用 khazix-writer）与渲染本身（用 docx_to_mp） |
+| 技术博客多平台分发 | [`dev-blog-distribution/`](dev-blog-distribution/) | 把一篇技术长文铺到 CSDN / 知乎 / 掘金 / 腾讯云开发者（附博客园、开源中国、思否的实测特征）：**一稿一角度**的差异化矩阵（对抗判重与推荐降权）、各站发布器的真实控件与标签规则（腾讯云标签必须下拉选、掘金分类必选、CSDN 等级<3 不能建自定义标签）、bsk 在窗口最小化/编辑器是 CodeMirror·Draft·cledit 时的可靠操作法（`evaluate` 原生点击、剪贴板粘贴、sync+observation 配对）、发布只点一次并事后核对 |
+| ABaCAS 平台操纵 | [`abacas-cloud-ops/`](abacas-cloud-ops/) | ABaCAS Cloud 平台任务/文件/费效评估/结果导入与本地可视化（9 个脚本） |
+| n8n 工作流操纵 | [`n8n-web-ops/`](n8n-web-ops/) | n8n 网页操纵：登录、执行记录只读查看、callback_token 自动提取 |
+| 网申表单速填 | [`job-form-autofill/`](job-form-autofill/) | 按简历填任意网页的求职/网申表单：闭合选项（下拉/单选）交给 Jev 一次批量判定，需要写字的由助手依据简历生成；**绝不提交**，没依据的一律留空并列出"需要你提供"清单 |
+| 中石油网申填表 | [`cnpc-job-apply/`](cnpc-job-apply/) | 中石油高校毕业生招聘平台（zhaopin.cnpc.com.cn）校招网申简历填写：browser-act 填表原语、字段 id 清单、维护时间窗口、承诺告知书保存流程、CDP 混用陷阱 |
+| 智能体对话管理 | [`agent-dialog_management/`](agent-dialog_management/) | Claude Code + Codex 对话统一列表/搜索/恢复/导出 |
+| 会话考古 | [`session-archaeology/`](session-archaeology/) | 找回"记得做过但找不到"的会话/产物：按执行痕迹（命令/路径/扩展名/模型名）而非内容词搜索，跨 DSH/Codex/Claude 统计排序并反推产物；含轻量扫描脚本，找到后用正式工具查看 |
+| 录音有效性检测 | [`audio-validity-check/`](audio-validity-check/) | 严格判断录音里有没有真语音（vs 音乐/噪音）：能量粗筛→Silero VAD 神经网判定→关闭 VAD 强制转写终审；含三阶段脚本与"音乐被误判为7分钟语音"的血泪教训，用于决定能否转写/能否删原音频 |
+| Claude 用量与费用分析 | [`claude-usage-billing/`](claude-usage-billing/) | 把 one-hub 账单 CSV + `~/.claude/projects` 日志出成 HTML：主会话与其subagent 合并成"任务"，定位当天最烧钱的会话/子Agent，可展开每个子Agent 的任务指令与最终产出；附子Agent 轨迹持久化结论（关机不丢，真丢只因 30 天清理） |
+| 拆解原理（从零讲基本功） | [`principle-dissection/`](principle-dissection/) | 把你自己刚做完的产物（代码/系统/流程/AI 帮你搭的）拆成「它用到的每一门基本功」并从零讲清：是什么 → 这个领域的标准手段 → 我这项目用的是哪一种（术语先定义、配最小例子）。主体是知识不是「验收」，「能不能判错」只作可选验收。动手前先读学习者基线、跳过已会的。不要用于学别人的材料（用 layered-explainer）/ 拆别人成品（用 reverse-engineer-anything） |
+| 真正搞懂（分层解释法） | [`layered-explainer/`](layered-explainer/) | 两个方向：**A 读**——把看不下去的长输出按理解成本逐级升级（受控语言 ASD-STE100 → 一张图 → 单文件交互 HTML → Manim 视频）；**B 讲**——反过来让你输出、AI 评判（学习阶梯 → 只学最重要的 20% → 当考官一次只问一问 → 一页速查表 → 筛资源 → 费曼法）。每一步都配了失败模式与检查项，含「AI 说你做对了」不算通过 |
+| LaTeX 论文写作 | [`latex-paper-writing/`](latex-paper-writing/) | LaTeX 论文写作 / 编译 PDF |
+| MEMORY 整理 | [`memory-organizer/`](memory-organizer/) | MEMORY 笔记整理工作流 |
+| Obsidian 知识库工作流 | [`obsidian-wiki-workflow/`](obsidian-wiki-workflow/) | LLM Wiki 知识库构建 / MEMORY→OUTPUT 同步 |
+| PPT 双卡片组装 | [`ppt-assembler/`](ppt-assembler/) | 读指南→GPT 生成 python-pptx 代码→.pptx |
+| PM2.5 日均浓度 | [`process-daily-pm25/`](process-daily-pm25/) | 小时监测数据转日均（≥20 有效小时质控） |
+| PPT 提示词审计 | [`prompt-auditor/`](prompt-auditor/) | 逐条对照源码验证提示词事实声明 |
+| 本机活动痕迹检查 | [`windows_activity_forensics/`](windows_activity_forensics/) | 某段时间本机有没有被人用过 / 远程连进来 / 翻过浏览历史 / 登录过谁的小号 / 用你的登录态上过网站 / 翻过你和 AI 的聊天 / 拷过东西 / 痕迹被抹过；29 项三态检查，报告开头先给一句白话结论 |
+| 大文件 AI 审核范式 | [`large-doc-ai-review/`](large-doc-ai-review/) | 几十到几百页 PDF/Word 的 AI 审核工程套路：目录树定位证据窗口、Prompt 契约（`.md` + `_spec.json` 双文件）、五档结论与人工复核边界、置信度降级兜底、进程锁与心跳；附 `check_verdict_order.py` 强制"结论字段写在证据字段之后"（已对 227 个真实 prompt/spec 零误报验证） |
+| Zotero Word 活字段引用 | [`zotero-word-citations/`](zotero-word-citations/) | 把 Word 手稿里的 author-year **文字引用**变成 Zotero 活字段，并生成「引用 ↔ 参考文献可点击跳转」的定稿版。适用：要在 Word 里用 Zotero 管引用而不想手工插文献；拿到一份引用是死文字的稿子；抱怨「点引用跳不到参考文献」 |
+| Zotero 文献管理 | [`zotero/`](zotero/) | 用 Zotero 做文献管理、PDF 阅读、引用生成与论文写作：按主题/作者检索条目、读全文与批注、导出引用、配 LaTeX 出参考文献 |
+| 只读副屏 | [`second-screen-display/`](second-screen-display/) | 把旧手机/墨水屏/实体副屏做成**只显示不操作**的第二块屏：本机一个 HTTP 服务喂画面（仪表盘/远端桌面/电子书），设备端只负责显示。涵盖 USB 反向隧道（adb reverse，不依赖网络）、局域网 HTTP、mDNS 固定名字、PrintWindow 抓远端窗口（**最小化即黑图**）、DXGI 与混合显卡下的"假黑"、MIUI 安装/输入门禁、墨水屏转载与屏保路径、CursorKeeper 锁鼠标（自写 ClipCursor 必须 DPI 感知，否则桌面点不动） |
+| Zotero 数据库直连 | [`zotero-db/`](zotero-db/) | 直接操作 Zotero 本地 SQLite：批量导入 PDF、生成 citation key、建全文索引、清理孤儿条目；Zotero API 不可用时的兜底通道 |
+| AI 炼书（md-to-ebook） | [`md-to-ebook/`](md-to-ebook/) | 把 Markdown 素材 + AI 逐章写作 + ReportLab 排版做成一本书：`book.yaml` 写 meta/source/chapters，`scripts/cli.py write` 逐章生成、`build` 合并去重出中文 PDF（A4、simhei、CJK 字间距）。含三本实战配置（Claude Code / IM 工具 / 数字人文）与三种风格。**关键**：源项目的 md2book 七步流水线（analyze/plan/refine/review/export）大部分是 `not_implemented` 占位，本 skill 用的是真正跑通的 write/build/run 链路；已修掉 API key 硬编码、work_dir 硬编码、Windows GBK 控制台遇 emoji 崩溃三个坑 |
+| 能力体检（skill） | [`skill-doctor/`](skill-doctor/) | 体检本机 skill：frontmatter 结构、name/description 规范、跨目录重名与描述雷同、SKILL.md 死链与缺失脚本、INDEX/catalog 索引一致性；再用 DSH 会话日志算「装了从没用过 / 机会多但触发少 / 每轮付成本却不干活」。只读，退出码可直接给定时任务用 |
+| 能力体检（MCP） | [`mcp-doctor/`](mcp-doctor/) | 体检本机 MCP：从 profile 的 cordis 配置（含插件包与 `link:` 本地包）枚举 server，静态查 command/args/cwd/env/header，`--probe` 真的起进程走 `initialize → initialized → tools/list` 记延迟与工具数，再叠加成功率/慢/久未使用。只读，不打印任何密钥 |
+| 能力体检（DSH 平台 + 总评分） | [`dsh-doctor/`](dsh-doctor/) | 补 DSH 本体没有的 doctor：本地版本 vs npm、web host 存活、cordis 明文密钥（red flag）、会话日志帧结构（首帧必须是单独一行 header，否则 DSH 拒载）、registry 悬挂、孤儿会话（排除子 Agent）、定时任务僵尸、磁盘卫生；再用 `checkup.py` 把三份体检合成 A-E 总评分（模型适配自 kgraph57/claude-code-doctor，MIT） |
+| Tailscale 只读共享 | [`tailscale-smb-readonly/`](tailscale-smb-readonly/) | 用 Tailscale + SMB 把另一台 Windows 的文件夹挂成本机**只读盘符**（跨网段也行，不用装 SSH）。七个实测坑：盘符只能单字母（`C1:` 非法）、只跑服务不跑托盘客户端时 CLI 一断后端即停（日志 `client disconnected … disconnecting Tailscale`）、一次性 authkey 用过即失效而节点身份可从 `server-state.conf` 恢复（无需新密钥）、`up` 要求显式列非默认项、`net use` 传含特殊字符密码会被 PowerShell 拆坏、映射空闲显示 Disconnected 属正常、凭据不入库则重启要重输。含 `join-and-mount.ps1`（`-DryRun` / `-Unmount`）与只读验收三条（读通、写拒、删拒） |
+| 数学建模交付审计 | [`mathmodeling-audit/`](mathmodeling-audit/) | 交稿前查「这稿能不能交」：论文数值一致性、陈旧残留、孤立数值、结果表反算、结构完整性（图注/表注/编号/列宽），以及不确定用哪个模型时查方法库。配 `mathmodeling-audit` MCP（20 工具）；含六条铁律与 A–F 类真实事故错误库 |
+| 文件管理（本地 + SSH） | [`file-manager/`](file-manager/) | 本地文件管理 + 经 SSH 免密管理 Ubuntu 服务器：CRUD、批量查找/改权限/删除、ACL 三级共享授权（容器/子项/未来项）、home 沙箱、JSONL 审计；Node.js ssh2 实现，可当 Claude Code skill 或 MCP 用，含交互式向导与 `doctor` 自检 |
 
-本仓库只做“放在一起”，不引入 workspace 依赖提升（各包包管理器不一样：`dsh-cc-tui` 用 pnpm，其余用 npm）。
+## 他人产出（`ylx` 标记，已标明归属）
 
-## 技能（skills/）
+| Skill | 目录 | 用途 |
+|-------|------|------|
+| 科研文献证据工程（ylx） | [`research_evidence_synthesis/`](research_evidence_synthesis/) | ylx·科研文献证据工程与 Related Work 写作：Claim-first（证据矩阵 + 逻辑树 + 综述），含输出样例 |
+| one-hub 用量监测（ylx） | [`onehub_usage_monitor/`](onehub_usage_monitor/) | 监测 one-hub API 用量与费用：总额度/已用/剩余、每日每月记账、各模型单价对比 |
 
-除了插件，这里还放**技能包**——一份 `SKILL.md`（给 agent 读的规则与判据）+ 可选的脚本 / 模板，
-agent 在需要时按需加载，不占常驻上下文。它们平时住在 `$DSH_HOME/skills/`，
-仓库里的是源码，本机用 junction 链回去（`mklink /J %DSH_HOME%\skills\<name> <repo>\skills\<name>`）：
+## 上游迁入的第三方 Skill（内置副本）
 
-| 目录 | 技能 | 是什么 |
-|---|---|---|
-| [`skills/ppt-deck`](skills/ppt-deck) | `ppt-deck` | 做能投屏的 PPT：8 个版式的几何引擎（**先量再画**，放不下直接进 `issues`）、`deck.json → pptx` + 渲染回读（页数/备注/图）、soffice 预览（自己带 profile 与 TMP，绕开本机 `~/.config` 不可写）、MiniMax 按页生图、组装代码静态审查 + 受限执行。四道验收门：`validate` / `render` / `preview` / `check` |
-| [`skills/project-workbench`](skills/project-workbench) | `project-workbench` | 外包/交付项目的文件化工作台：资料接入 → 信息对齐 → 人工确认 → 全周期规划 → 阶段计划 / 执行 → 质量门禁 → 人工评审 → 经验沉淀 → 结题归档。21 个脚手架/校验脚本（纯标准库）+ 18 份流程规则 + 26 个输出模板。源自 `zhuobichen/Workbench`（MIT © 2026 hyy1987，LICENSE 随包保留） |
+这些**是别人的作品**，版权归上游作者，不是本仓库作者。每个目录内都放有上游 `LICENSE`；
+来源与提交号见 [`UPSTREAM_SOURCES.md`](UPSTREAM_SOURCES.md)，许可证汇总见
+[`THIRD_PARTY.md`](THIRD_PARTY.md)，同步方式见 [`SYNC.md`](SYNC.md)。
+改动这些目录时请保留 `LICENSE`，并用目录内 `LOCAL_CHANGES.md` 说明改了什么。
 
-技能不经过 Loader：改文件即生效（下次被 `skill` 工具加载时读的就是新内容）。
+| Skill | 目录 | 上游 | 许可证 | 本地情况 |
+|-------|------|------|--------|----------|
+| Nature Figure | [`nature-figure/`](nature-figure/) | [`Yuan1z0825/nature-skills`](https://github.com/Yuan1z0825/nature-skills) | **Apache-2.0** | 旧快照 v2.1.0（上游 2.8.0），删减与改动见 `LOCAL_CHANGES.md` |
+| Academic Plotting | [`academic-plotting/`](academic-plotting/) | [`Orchestra-Research/AI-Research-SKILLs`](https://github.com/Orchestra-Research/AI-Research-SKILLs) | MIT | 与上游逐字节一致（保留 `.openskills.json` 供追溯） |
+| 公众号长文写作 | [`khazix-writer/`](khazix-writer/) | [`KKKKhazix/khazix-skills`](https://github.com/KKKKhazix/khazix-skills) | MIT | 旧版/扩写版，非整段照搬，同步时手工合并 |
+| 横纵分析法 | [`hv-analysis/`](hv-analysis/) | [`KKKKhazix/khazix-skills`](https://github.com/KKKKhazix/khazix-skills) | MIT | 方法论由数字生命卡兹克提出；本地有修正 |
+| 微信消息桥接 | [`wechat-claude-code/`](wechat-claude-code/) | [`Wechat-ggGitHub/wechat-claude-code`](https://github.com/Wechat-ggGitHub/wechat-claude-code) | MIT | 分支式改写：新增权限审批（`src/permission.ts`）与 Windows 启动，见 `LOCAL_CHANGES.md` |
+| 看视频 | [`watch/`](watch/) | [`bradautomates/claude-video`](https://github.com/bradautomates/claude-video) | MIT | v0.3.2 快照；**本地新增** `windows-notes.md`（PATH/TEMP、WhisperX 安装坑、Silero VAD 离线补丁）。把视频变成「时间戳关键帧 + 字幕/转写」两份证据：yt-dlp 下载、ffmpeg 抽帧去重、字幕优先、无字幕走本地 WhisperX；四档 detail 决定 token 成本，`--start/--end` 可只盯一段 |
 
-## 安装
+### 分项：Tiangong AI Skills
 
-> ⚠️ **`lib/` 不在仓库里**（`.gitignore` 忽略，`src/` 才是源码）。
-> 带 `src/` 的包必须先构建一次才能加载，否则 `main` 指向的文件不存在。
-> 完整说明见 **[BUILD.md](BUILD.md)**，一键构建：
->
-> ```powershell
-> powershell -File scripts\build-all.ps1
-> ```
+以下 Skill 从 [`tiangong-ai/agent-skills`](https://github.com/tiangong-ai/agent-skills)
+迁入，保留其工作流与安全边界，并通过 `UPSTREAM_SOURCES.md` 记录来源提交。
 
-```sh
-# 插件装到本地 DSH profile（link 安装，改动即时生效）
-dsh plugin --profile web add ./packages/dsh-team
-dsh plugin --profile web add ./packages/dsh-cc-tui
+| Skill | 目录 | 用途 |
+|-------|------|------|
+| Academic Paper Download | [`academic-paper-download/`](academic-paper-download/) | 通过 DOI/精确标题获取经过身份、结构、哈希和许可证来源校验的开放获取论文 PDF |
+| Document Granular Decompose | [`document-granular-decompose/`](document-granular-decompose/) | 调用 TianGong Unstructure 对本地文档做细粒度全文解析 |
+| Convert Image To JPG | [`convert-image-to-jpg/`](convert-image-to-jpg/) | 将常见栅格图片批量转换为指定 DPI 的 JPG |
+| Remove Similar Image | [`remove-similar-image/`](remove-similar-image/) | 检测近似重复和模糊图片，并在确认后清理 |
+| Reverse Engineer Anything | [`reverse-engineer-anything/`](reverse-engineer-anything/) | 用 REA 逆向成品而非源码：原生二进制、Electron/ASAR、APK、.NET/固件、浏览器端；给出「这个包/这个 App 到底做了什么」的证据化结论。装的是方法说明，REA MCP 与分析引擎需另行接入 |
 
-# 或从 npm 装（发布后）
-dsh plugin --profile web add @zhuobichen/dsh-team
-dsh plugin --profile web add dsh-cc-tui
+### 分项：腾讯 BrowserSkill
 
-# 终端客户端
-cd packages/dsh-term && npm install && npm run build && npm start
-```
+[`Tencent/BrowserSkill`](https://github.com/Tencent/BrowserSkill)（MIT）由 `bsk` CLI 分发到本机
+`~/.claude/skills/browser-skill`，此处为发布快照，便于查阅与参考。
 
-上面举例的这三个（`dsh-team` / `dsh-cc-tui` / `dsh-term`）有独立的构建与发版流水线，细节看包内 README。
-**其余 23 个插件都是 link 安装、无需构建**（纯 ESM 的连 `lib/` 都没有）。
+| Skill | 目录 | 用途 |
+|-------|------|------|
+| Browser Skill | [`browser-skill/`](browser-skill/) | 在独立 Agent Window 里驱动你**已登录的** Chrome/Edge：读页面、填表、抓数据、调试网站；借用用户已打开的标签页需显式确认，验证码/OTP/支付等关键节点可交还人工。由 `bsk` CLI + 本地 daemon + 浏览器扩展三段组成，支持 Claude Code / Codex / Cursor / OpenClaw 等调用 Shell 的智能体 |
 
-## 发版
+> ⚠️ 本目录**不是权威副本**。权威来源是本机 `~/.claude/skills/browser-skill`，由 `bsk install-skill`
+> 安装并自管版本。上游更新时：`bsk update` → `bsk install-skill` 刷新本机 → 与本目录 `git diff`
+> 对比 → 按需重新发布。目录内 `.bsk-source` 是内容哈希清单（可用于判断上游是否变过），
+> `.bsk.lock` 是运行时锁文件。
 
-`dsh-team` / `dsh-cc-tui` / `dsh-term` 这三个包共享一个标签命名空间，用**带包名前缀的标签**触发对应流水线（其余包不发 npm，直接 link 使用）：
+## 只索引、未内置
 
-```sh
-git tag dsh-cc-tui-v0.4.3 && git push origin dsh-cc-tui-v0.4.3
-git tag dsh-team-v0.2.1   && git push origin dsh-team-v0.2.1
-```
+| Skill 组 | 上游 | 为什么只索引 |
+|----------|------|--------------|
+| CNKI（知网）10 个：检索 / 高级检索 / 翻页 / 论文详情 / 期刊收录 / 期刊目录 / 下载 / 导出 | [`cookjohn/cnki-skills`](https://github.com/cookjohn/cnki-skills) | 上游**没有 LICENSE**（默认保留所有权利），不再分发副本 |
 
-| 流水线 | 触发 | 说明 |
-|---|---|---|
-| `cc-tui-ci.yml` | 改 `packages/dsh-cc-tui/**` | pnpm 构建 + 12 条回归脚本 |
-| `cc-tui-publish.yml` | 推 `dsh-cc-tui-v*` 标签 | 校验标签=package.json 版本后发 npm，**需要 `NPM_TOKEN` secret** |
-| `team-ci.yml` | 改 `packages/dsh-team/**` | npm 构建（`tsc` 出 `lib/`） |
-| `term-ci.yml` | 改 `packages/dsh-term/**` | npm 安装 + `tsc --noEmit` |
+安装方式与能力说明见 [`INDEXED_SKILLS.md`](INDEXED_SKILLS.md)。
 
-## 排障：插件激活失败（实测三类）
+## 使用方式
 
-启动日志里 `dsh: warning: N entries did not activate` 或页面顶部 `HARNESS / Failed to load plugins`，按下面三类对号入座。
+每个 skill 目录内含 `SKILL.md`，为完整执行说明；`scripts/`（如有）为可复用脚本，`examples/`（如有）为产出样例。
 
-### 1. `ERR_MODULE_NOT_FOUND: Cannot find package '@deepseek-ai/dsh-tools'`
+机器可读清单见 [`skill-catalog.json`](skill-catalog.json)，其中包含 `display_name`、UI 元数据路径与上游来源标记（`publish_skill` 会读这里的 `display_name` 作为 README 的 Skill 列）。`skills[]` 里是有目录的条目，`index_only[]` 里是只给上游链接、不在本仓库放内容的条目。新增或迁移 Skill 后应同步更新清单，并用 skill-manager MCP 的 `validate_skill` 做结构校验（校验 MCP 服务用 `validate_mcp`）。
 
-**症状**：`paper-workbench`、`rea-video` 这类纯 ESM 插件的 `index.js` 顶部 `import { defineTool } from '@deepseek-ai/dsh-tools'`，但**包目录里没有 `node_modules/`**。本仓库大多数插件是 link 安装、不需要构建，但**声明了 npm dependencies 的包必须自己装一次**：
+## 来源与许可证
 
-```sh
-cd packages/dsh-paper-workbench && npm install     # rea-video 同理
-```
+| 文件 | 作用 |
+|------|------|
+| [`LICENSE`](LICENSE) | 本仓库自制部分的许可证（MIT） |
+| [`UPSTREAM_SOURCES.md`](UPSTREAM_SOURCES.md) | 每个外来 skill 的上游仓库、提交号、迁入方式、许可证、本地改动要点 |
+| [`THIRD_PARTY.md`](THIRD_PARTY.md) | 第三方内容汇总：许可证分组、版权方、不属于任何许可证的部分 |
+| [`INDEXED_SKILLS.md`](INDEXED_SKILLS.md) | 只索引不内置的上游（目前是 CNKI 10 个）与其安装命令 |
+| [`SYNC.md`](SYNC.md) | 每类外来 skill 的同步方式（快照型 / 跟版本型 / 改写型 / bsk 自管） |
 
-装完重启。注意 `@deepseek-ai/dsh-tools` 虽在 DSH 全局安装目录里也有一份，但 `link:` 安装的包在自己的目录树里解析依赖，不会往上找到全局那份。
+### 许可证范围
 
-### 2. `ERR_MODULE_NOT_FOUND: Cannot find package '@local/...'` / client 报错 `loaded without registering`
+- **自制部分**（没有上游记录的目录、本 README 与各说明文档）：**MIT**，见 [`LICENSE`](LICENSE)。可以自由使用、修改、再分发，保留版权声明与许可文本即可。
+- **第三方目录**（`UPSTREAM_SOURCES.md` / `THIRD_PARTY.md` 里登记过的）：**不适用本仓库的 MIT**，按各自目录内的 `LICENSE` 走——例如 `nature-figure/` 是 Apache-2.0、`academic-plotting/` 与 `khazix-writer/` 等是上游的 MIT（版权方为上游作者）。
+- **只索引、不在本仓库的内容**（CNKI 10 个）：本仓库只提供链接与安装方式，不涉及许可。
+- `nature-figure/assets/figures4papers/` 来自 `ChenLiu-1996/figures4papers`，上游没有许可证，只按目录内 `THIRD_PARTY_NOTICES.md` 作来源标注与研究参考。
 
-**症状**：插件包叫 `@zhuobichen/dsh-xxx`，但 `cordis.patch.yml` 的 insert `name:` 或 `client.js` 的 `window.__ModuleLoader__.load({ id: ... })` 里还写着旧名 `@local/dsh-xxx`。两端必须和 `package.json` 的 `name` **完全一致**，client 半身否则会 `loaded without registering` 并连带跳过同批的其他 bundle。
+> 一句话：**根目录的 MIT 只覆盖我写的东西；别人的东西永远是别人的。**
 
-```sh
-grep -rn '@local/' packages/*/  # 应该没有输出（排除 node_modules）
-```
-
-### 3. 页面 `Failed to load plugins / <pkg>: failed`，但 bundle 能 200 加载
-
-**症状**：client bundle 成功执行、factory 也注册了，但激活阶段失败；try/catch 包住 factory 也捕获不到（因为异常在 runner 的 activation 阶段）。
-
-**根因**：client 半身的 `exports.inject = {}` 是空的，而 `apply(ctx)` 里用了 `ctx.slots` / `ctx.locale` / `ctx.timer` 等服务。DSH 的动态插件系统要求**显式声明**才能访问服务，未声明会在 activation 时抛 `service "xxx" is not declared by your plugin`。修法：
-
-```js
-exports.apply = apply
-exports.inject = ['slots', 'locale']   // 按实际用到的服务列，参考 dsh-image-gen 的 ['slots']
-```
-
-另外：`package.json` 的 `dsh.client.inject` 只列**真正的独立插件入口**。像 `@deepseek-ai/dsh-client-store`、`@deepseek-ai/dsh-client-ui-primitives` 这类已内嵌进主 frontend bundle 的模块虽然能被 `require()`，但不是独立 bundle 条目，列进去会让 boot 的依赖图判定失败；`require` 它们不需要在 `dsh.client.inject` 里声明。
-
-**调试提示**：DSH 的 bundle rev 是基于 **client artifact 文件元数据**（mtime/ctime/size）算的，不是内容哈希；改了 `client.js` 才会换 rev，只改 `package.json` 的某些字段 rev 不变。页面硬刷新 `Ctrl+Shift+R` 才会拉新 bundle。
-
-## 事故复盘
-
-- [会话打开卡死：plugin-gate 每次 sync 枚举工具 schema + 全量事件数组（2026-12-06）](docs/事故-会话打开卡死-2026-12-06.md)
-
-## 历史
-
-由三个仓库合并而来，各自完整提交历史保留（`git subtree`）：
-
-- `zhuobichen/dsh-team` → `packages/dsh-team`
-- `zhuobichen/dsh-tui` → `packages/dsh-cc-tui`
-- `zhuobichen/dsh-term` → `packages/dsh-term`
-
-## 许可证
-
-**MIT**，见 [`LICENSE`](LICENSE)（Copyright (c) 2026 zhuobichen）。可以自由使用、修改、再分发，保留版权声明与许可文本即可。
-
-`packages/` 下每个包的 `package.json` 都写了 `"license": "MIT"`；已发布到 npm 的（`@zhuobichen/dsh-team`、`dsh-cc-tui`、`dsh-term` 等）还各自带一份 `LICENSE`。
-
-别人做的插件与素材不在本仓库 MIT 范围内，出处、版本与许可证记在 [`THIRD-PARTY.md`](THIRD-PARTY.md)。
+> 注：`abacas-cloud-ops` 与 `n8n-web-ops` 中的账号密码、内网 IP、webhook ID、认证服务器地址均已替换为 `<占位符>`，迁移到自己的环境时需对应填写。
