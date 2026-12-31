@@ -54,7 +54,7 @@ DIALOG="$HOME/.claude/skills/agent-dialog_management/scripts/agent_dialog.py"
 | 搜索找回 | `python <脚本> search <关键词>` |
 | 查看内容 | 先 `search`/`list` 拿到短 ID → `python <脚本> show <短ID> [--full]` |
 | 恢复对话 | `python <脚本> resume-cmd <短ID>` → 执行输出的命令 |
-| 导出 | `python <脚本> export <短ID> --out <路径.md>` |
+| 导出 | `python <脚本> export <短ID> --out <路径.md> [--force]`（默认拒绝覆盖原始记录/状态文件） |
 | 备注 | `python <脚本> note <短ID> <文本>` |
 | 收藏/取消 | `python <脚本> star <短ID>` |
 | 命名对话 | `python <脚本> rename <短ID> <名字>` |
@@ -133,6 +133,15 @@ python <脚本> notes                # 列出所有带备注/收藏的
 ```bash
 python <脚本> export 79b26d95 --out "E:/CodeProject/notes/对话.md"
 ```
+
+导出默认**不会**覆盖看起来像原始数据的目标，命中就报错退出、原文件一个字不动：
+
+- 会话数据目录（`~/.claude/projects`、`~/.codex/sessions`、`~/.codex/archived_sessions`）
+  与本 skill 的 `state/`（`notes.json` 等）下的**任何**文件；
+- 后缀是 `.jsonl` / `.ndjson` / `.json` / `.db` / `.sqlite*` 的路径。
+
+把 A 会话导出到 B 会话的 `.jsonl` 是最典型的踩法——B 的原始转录会被整段换成 Markdown，
+不可恢复。确实想覆盖就显式加 `--force`。普通 `.md` 目标照旧直接覆盖，行为没变。
 
 ### 6. 命名对话（让对话认得出）
 
