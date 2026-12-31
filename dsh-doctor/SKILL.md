@@ -1,6 +1,6 @@
 ---
 name: dsh-doctor
-description: DSH 平台层体检 + 三源综合评分：查本地版本 vs npm 最新、web host 存活、cordis 配置里的明文密钥（red flag）、link: 依赖目标、会话日志帧结构（DSH 拒载的 corrupt 判定）、workspace registry 悬挂、定时任务僵尸（target 会话没了/脚本路径没了）、磁盘卫生；再把 platform + skill-doctor + mcp-doctor 三份 JSON 按 kgraph57/claude-code-doctor 的评分模型（burden=3H+1M+0.25L、A-E 等级、high 封顶 C、critical 强制 E）合成一份总分报告。当用户说「体检 DSH」「DSH 健康吗」「综合评分」「哪些会话坏了」「定时任务有没有僵尸」时使用。只读。
+description: 'DSH 平台层体检 + 三源综合评分：查本地版本 vs npm 最新、web host 存活、cordis 配置里的明文密钥（red flag）、link: 依赖目标、会话日志帧结构（DSH 拒载的 corrupt 判定）、workspace registry 悬挂、定时任务僵尸（target 会话没了/脚本路径没了）、磁盘卫生；再把 platform + skill-doctor + mcp-doctor 三份 JSON 按 kgraph57/claude-code-doctor 的评分模型（burden=3H+1M+0.25L、A-E 等级、high 封顶 C、critical 强制 E）合成一份总分报告。当用户说「体检 DSH」「DSH 健康吗」「综合评分」「哪些会话坏了」「定时任务有没有僵尸」时使用。只读。'
 metadata:
   type: skill
 ---

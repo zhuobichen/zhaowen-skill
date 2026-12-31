@@ -12,6 +12,13 @@
 
 | Skill | 目录 | 用途 |
 |-------|------|------|
+| 网页数据提取 | [`bsk-js-extract/`](bsk-js-extract/) | 从网页中整理可见的结构化信息 |
+| Claude Code 消息 | [`claude-code-message/`](claude-code-message/) | 查看本机会话并在会话间传递消息 |
+| 数学建模论文 | [`mathmodeling-paper/`](mathmodeling-paper/) | 整理竞赛论文、图表、排版与交付材料 |
+| QQ 邮箱归档 | [`qqmail-auto-sort/`](qqmail-auto-sort/) | 按分类规则整理收件箱 |
+| 贴吧 | [`tieba/`](tieba/) | 查看贴吧帖子和搜索结果 |
+| 知乎 | [`zhihu/`](zhihu/) | 查看话题、问题和回答 |
+| Zotero 研究 | [`zotero-research/`](zotero-research/) | 全文检索文献并整理相关段落 |
 | 英雄联盟「海克斯大乱斗」（海斗/ARAM） | [`aram-mayhem-assistant/`](aram-mayhem-assistant/) | 数对局、复盘单局、查符文与英雄、看趋势/画像/出装/对位/队友、跨账号对比、导出报告 |
 | docx 整页替换 | [`docx-page-replace/`](docx-page-replace/) | 在 .docx 里按**文本锚点**删掉一段正文（段落或表格行），原位插入「一图一页」的图片：把空白考核表页换成签字盖章扫描件、把整节换成扫描附件、往报告末尾插几页图。纯标准库实现（不需要 python-docx），带 `list` / `replace` / `check` 三个子命令；拒绝歧义锚点、拒绝覆盖原文件，`check` 校验 zip/XML/关系引用/图片是否超出版心。三个真踩过的坑写在 SKILL.md 里（DrawingML 命名空间、删表要补闭合标签、图宽贴满会多挤出一页） |
 | docx 转公众号（clz） | [`docx_to_mp/`](docx_to_mp/) | 把 docx 转成公众号图文并推送草稿箱：解析 → 渲染微信兼容 HTML → 推送。内容忠实保留只做样式；含横滑相册、GIF 动效、平台硬限制实测记录 |

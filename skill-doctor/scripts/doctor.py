@@ -48,6 +48,8 @@ SEVERITY = {
     "no-name": "fail",
     "no-description": "fail",
     "catalog-unparsable": "fail",
+    "catalog-index-only-local": "fail",
+    "catalog-duplicate": "fail",
     "name-mismatch": "warn",
     "name-charset": "info",
     "name-too-long": "warn",
@@ -302,16 +304,35 @@ def check_repo(repo):
     except Exception as e:  # noqa: BLE001
         return [issue("catalog-unparsable", repo, "skill-catalog.json 解析失败: %s" % e)]
     dirs = {d for d in os.listdir(repo) if os.path.isfile(os.path.join(repo, d, "SKILL.md"))}
-    entries = {s.get("name") for s in data.get("skills", [])}
-    index_only = {s.get("name") for s in data.get("index_only", [])}
+    if not isinstance(data, dict) or not isinstance(data.get("skills"), list):
+        return [issue("catalog-unparsable", repo, "缺少 skills 数组")]
+    groups = []
+    seen = set()
+    for key in ("skills", "index_only"):
+        rows = data.get(key, [])
+        if not isinstance(rows, list):
+            return [issue("catalog-unparsable", repo, key + " 必须是数组")]
+        names = set()
+        for row in rows:
+            if not isinstance(row, dict) or not isinstance(row.get("name"), str) or not row["name"].strip():
+                return [issue("catalog-unparsable", repo, key + " 包含无效条目")]
+            name = row["name"]
+            if name in seen:
+                out.append(issue("catalog-duplicate", name, "清单中重复登记"))
+            seen.add(name)
+            names.add(name)
+        groups.append(names)
+    entries, index_only = groups
+    for n in sorted(index_only & dirs):
+        out.append(issue("catalog-index-only-local", n, "只索引的项目仍有本地副本，请核对来源和授权"))
     for n in sorted(dirs - entries - index_only):
         out.append(issue("catalog-missing", n, "仓库里有目录但 catalog 没登记"))
     for n in sorted(entries - dirs):
         out.append(issue("catalog-stale", n, "catalog 登记了但仓库里没有目录"))
     for s in data.get("skills", []):
         p = os.path.join(repo, str(s.get("path") or "").rstrip("/"))
-        if s.get("path") and not os.path.isdir(p):
-            out.append(issue("catalog-path", s["name"], "path 指向不存在的目录"))
+        if not os.path.isdir(p) or os.path.normpath(p) != os.path.normpath(os.path.join(repo, s["name"])):
+            out.append(issue("catalog-path", s["name"], "path 与技能目录不一致或目录不存在"))
             continue
         ui = s.get("ui_metadata")
         if ui and not os.path.isfile(os.path.join(p, ui)):

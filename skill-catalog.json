@@ -245,6 +245,22 @@
       "upstream": null
     },
     {
+      "name": "mathmodeling-audit",
+      "path": "mathmodeling-audit/",
+      "display_name": "数学建模交付审计",
+      "short_description": "检查论文数据、建模方法与交付材料的一致性",
+      "ui_metadata": null,
+      "upstream": null
+    },
+    {
+      "name": "mathmodeling-paper",
+      "path": "mathmodeling-paper/",
+      "display_name": "数学建模论文",
+      "short_description": "按竞赛要求组织论文、图表与排版交付",
+      "ui_metadata": null,
+      "upstream": null
+    },
+    {
       "name": "mcp-doctor",
       "path": "mcp-doctor/",
       "display_name": "MCP Doctor",

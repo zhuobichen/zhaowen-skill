@@ -1,6 +1,6 @@
 ---
 name: mcp-doctor
-description: 体检本机 MCP server：从 DSH profile 的 cordis 配置（含插件包与 link: 本地包）枚举 server，解析 `process.env.X` 与 .env 判缺密钥，静态查 command/args/cwd/header，`--probe` 真起进程走 MCP initialize → initialized → tools/list（并发、带 stderr、超时杀进程树），并叠加使用健康度。带 --selftest（6 个假 server：好的能过、挂能抓、禁用不误报）、--baseline、--fail-on、--jobs。当用户说「MCP 体不健康」「哪个 MCP 挂了」「MCP 起不来 / 超时」「定时审阅 MCP」时使用。只读，不打印密钥。
+description: '体检本机 MCP server：从 DSH profile 的 cordis 配置（含插件包与 link: 本地包）枚举 server，解析 `process.env.X` 与 .env 判缺密钥，静态查 command/args/cwd/header，`--probe` 真起进程走 MCP initialize → initialized → tools/list（并发、带 stderr、超时杀进程树），并叠加使用健康度。带 --selftest（6 个假 server：好的能过、挂能抓、禁用不误报）、--baseline、--fail-on、--jobs。当用户说「MCP 体不健康」「哪个 MCP 挂了」「MCP 起不来 / 超时」「定时审阅 MCP」时使用。只读，不打印密钥。'
 metadata:
   type: skill
 ---
