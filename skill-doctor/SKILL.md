@@ -1,6 +1,6 @@
 ---
 name: skill-doctor
-description: 体检本机 skill：frontmatter 结构（YAML 真解析）、name/description 规范、跨目录重名与描述雷同、SKILL.md 真文件引用是否存在、INDEX.md / skill-catalog.json 索引一致性，并用 DSH 会话日志算「装了从没用过 / 机会多但触发少 / 每轮付上下文成本却不干活」。带 --selftest（11 个假样本验证每条检查会响、正常样本不误报）、--baseline（周与周对比）、--fail-on（退出码策略）。当用户说「体检 skill」「哪些 skill 白装了」「skill 索引对不上」「定时审阅 skill」时使用。只读。
+description: 体检本机 skill：frontmatter 结构（YAML 真解析）、name/description 规范、跨目录重名与描述雷同、SKILL.md 真文件引用是否存在、INDEX.md / skill-catalog.json 索引一致性，并用 DSH 会话日志算「装了从没用过 / 机会多但触发少 / 每轮付上下文成本却不干活」。带 --selftest（20 个假样本验证每条检查会响、正常样本不误报）、--baseline（周与周对比）、--fail-on（退出码策略）。当用户说「体检 skill」「哪些 skill 白装了」「skill 索引对不上」「定时审阅 skill」时使用。只读。
 metadata:
   type: skill
 ---
@@ -56,6 +56,7 @@ python $S --fail-on warn                   # 有警告也返回 1（默认只在
 | 引用 | SKILL.md 里 `scripts/…` 等真文件引用不存在 | warn |
 | 索引 | 装了没登记进 INDEX.md / 登记了目录没了 | warn |
 | 索引 | 仓库 catalog 漏登记、指向不存在的 path 或 ui_metadata | warn |
+| 索引 | 登记在 `materials[]` 的资料目录没有 `SKILL.md`（正常，不算缺技能）；反之长出 `SKILL.md` 或 path 不存在 | warn |
 | 使用 | 从未触发、触发率 <30%、成本高却不干活 | 报告表 |
 
 **级别语义**：`fail` = 会直接影响可用性；`warn` = 该修；`info` = 规范提示，可长期忽略。

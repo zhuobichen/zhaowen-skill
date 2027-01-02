@@ -122,11 +122,17 @@
 
 安装方式与能力说明见 [`INDEXED_SKILLS.md`](INDEXED_SKILLS.md)。
 
+## 资料目录（非技能）
+
+| 目录 | 是什么 | 为什么不是技能 |
+|------|--------|----------------|
+| [`context-engineering/`](context-engineering/) | 上下文成本的度量与门闸笔记：怎么量到 token 级、十个工具的门闸案例、三条杠杆、热重载与冷重启、按需注入 MCP | 只有说明与笔记，没有 `SKILL.md`，不提供可执行流程；登记在 catalog 的 `materials[]` 里，扫描器不再把它当成「丢了 SKILL.md 的技能」 |
+
 ## 使用方式
 
 每个 skill 目录内含 `SKILL.md`，为完整执行说明；`scripts/`（如有）为可复用脚本，`examples/`（如有）为产出样例。
 
-机器可读清单见 [`skill-catalog.json`](skill-catalog.json)，其中包含 `display_name`、UI 元数据路径与上游来源标记（`publish_skill` 会读这里的 `display_name` 作为 README 的 Skill 列）。`skills[]` 里是有目录的条目，`index_only[]` 里是只给上游链接、不在本仓库放内容的条目。新增或迁移 Skill 后应同步更新清单，并用 skill-manager MCP 的 `validate_skill` 做结构校验（校验 MCP 服务用 `validate_mcp`）。
+机器可读清单见 [`skill-catalog.json`](skill-catalog.json)，其中包含 `display_name`、UI 元数据路径与上游来源标记（`publish_skill` 会读这里的 `display_name` 作为 README 的 Skill 列）。`skills[]` 里是有目录的条目，`index_only[]` 里是只给上游链接、不在本仓库放内容的条目，`materials[]` 里是**资料目录**——只有说明与笔记、没有 `SKILL.md`（当前是 `context-engineering/`）。三张表互斥：同一个名字不能同时出现在两张里。登记进 `materials[]` 的目录没有 `SKILL.md` 属正常状态，`doctor.py` 不再算成缺失技能；反过来它长出 `SKILL.md` 会报 `material-has-skill-md`，提示登记过时。新增或迁移 Skill 后应同步更新清单，并用 skill-manager MCP 的 `validate_skill` 做结构校验（校验 MCP 服务用 `validate_mcp`）。
 
 ## 来源与许可证
 

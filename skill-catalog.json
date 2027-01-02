@@ -2,7 +2,7 @@
   "schema_version": 1,
   "repository": "zhaowen-skill",
   "purpose": "Machine-readable inventory for Skill discovery, validation, and upstream tracking.",
-  "generated_from": "directory scan plus agents/openai.yaml; index_only 列出只给上游链接、不在本仓库存放内容的 skill",
+  "generated_from": "directory scan plus agents/openai.yaml; index_only 列出只给上游链接、不在本仓库存放内容的 skill；materials 列出仓库里的资料与笔记目录（非技能，没有 SKILL.md 是正常状态）",
   "skills": [
     {
       "name": "abacas-cloud-ops",
@@ -595,6 +595,16 @@
       "license": "none",
       "reason": "上游无 LICENSE，不再分发副本",
       "install": "git clone https://github.com/cookjohn/cnki-skills && cp -r skills/ agents/ .claude/"
+    }
+  ],
+  "materials": [
+    {
+      "name": "context-engineering",
+      "path": "context-engineering/",
+      "kind": "docs",
+      "display_name": "Context Engineering Notes",
+      "short_description": "上下文成本的度量、门闸与索引笔记（说明文，不是 skill）",
+      "reason": "只有 README 与笔记，没有 SKILL.md：登记为资料，扫描器不按「缺失技能」处理"
     }
   ],
   "license": "MIT",

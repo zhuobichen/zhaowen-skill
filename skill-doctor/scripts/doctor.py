@@ -50,6 +50,8 @@ SEVERITY = {
     "catalog-unparsable": "fail",
     "catalog-index-only-local": "fail",
     "catalog-duplicate": "fail",
+    "catalog-material-path": "warn",
+    "material-has-skill-md": "warn",
     "name-mismatch": "warn",
     "name-charset": "info",
     "name-too-long": "warn",
@@ -113,11 +115,38 @@ def parse_frontmatter(text):
     return out
 
 
+def _material_names(root):
+    """catalog 的 materials[] 里登记的资料目录：没有 SKILL.md 是它们的正常状态。
+
+    materials 表达「这个目录是说明与笔记，不是 skill」——典型是
+    `context-engineering/`（只有 README 与笔记）。扫描器按目录遍历时，不能把
+    它们算成「丢了 SKILL.md 的技能」。清单可能在技能根本身（仓库被直接当根用），
+    也可能在它的上一级（仓库根放清单、技能都放在子目录里），两处都看。
+    """
+    cands = [os.path.join(root, "skill-catalog.json"),
+             os.path.join(os.path.dirname(os.path.normpath(root)), "skill-catalog.json")]
+    for cat in cands:
+        if not os.path.isfile(cat):
+            continue
+        try:
+            with open(cat, encoding="utf-8") as fh:
+                data = json.load(fh)
+        except Exception:  # noqa: BLE001
+            continue
+        rows = data.get("materials") if isinstance(data, dict) else None
+        if isinstance(rows, list):
+            return {r["name"] for r in rows
+                    if isinstance(r, dict) and isinstance(r.get("name"), str) and r["name"].strip()}
+        return set()   # 找到了清单就按它算，不要再往上找别人的清单
+    return set()
+
+
 def load_skills(roots):
     skills = []
     for root in roots:
         if not os.path.isdir(root):
             continue
+        materials = _material_names(root)
         for entry in sorted(os.listdir(root)):
             p = os.path.join(root, entry)
             if not os.path.isdir(p):
@@ -134,6 +163,7 @@ def load_skills(roots):
                 "has_md": bool(text),
                 "text": text,
                 "fm": parse_frontmatter(text) if text else None,
+                "material": entry in materials,
             })
     return skills
 
@@ -147,8 +177,13 @@ def check_structure(skills):
     for s in skills:
         fm = s["fm"]
         if not s["has_md"]:
+            if s.get("material"):
+                continue  # 资料目录（materials[]）没有 SKILL.md 是正常的，不是缺失技能
             out.append(issue("missing-skill-md", s["dir"], "目录里没有 SKILL.md"))
             continue
+        if s.get("material"):
+            out.append(issue("material-has-skill-md", s["dir"],
+                             "catalog 的 materials[] 登记为资料，但目录里有 SKILL.md：二者取一"))
         if fm is None:
             out.append(issue("no-frontmatter", s["dir"], "SKILL.md 没有可解析的 YAML frontmatter"))
             continue
@@ -279,7 +314,8 @@ def check_links(skills):
 
 def check_indexes(skills, index_md=INDEX_MD):
     out = []
-    names = {s["dir"] for s in skills}
+    # materials[] 里的资料目录不是技能，不该要求它出现在技能索引里
+    names = {s["dir"] for s in skills if not s.get("material")}
     if os.path.isfile(index_md):
         with open(index_md, encoding="utf-8", errors="replace") as fh:
             idx = fh.read()
@@ -308,7 +344,7 @@ def check_repo(repo):
         return [issue("catalog-unparsable", repo, "缺少 skills 数组")]
     groups = []
     seen = set()
-    for key in ("skills", "index_only"):
+    for key in ("skills", "index_only", "materials"):
         rows = data.get(key, [])
         if not isinstance(rows, list):
             return [issue("catalog-unparsable", repo, key + " 必须是数组")]
@@ -322,13 +358,21 @@ def check_repo(repo):
             seen.add(name)
             names.add(name)
         groups.append(names)
-    entries, index_only = groups
+    entries, index_only, materials = groups
     for n in sorted(index_only & dirs):
         out.append(issue("catalog-index-only-local", n, "只索引的项目仍有本地副本，请核对来源和授权"))
-    for n in sorted(dirs - entries - index_only):
+    # 登记为资料却又有 SKILL.md：不是「漏登记」，而是登记过时，给专门的提示
+    for n in sorted(materials & dirs):
+        out.append(issue("material-has-skill-md", n,
+                         "catalog 的 materials[] 登记为资料，但目录里有 SKILL.md：二者取一"))
+    for n in sorted(dirs - entries - index_only - materials):
         out.append(issue("catalog-missing", n, "仓库里有目录但 catalog 没登记"))
     for n in sorted(entries - dirs):
         out.append(issue("catalog-stale", n, "catalog 登记了但仓库里没有目录"))
+    for m in data.get("materials", []):
+        p = os.path.join(repo, str(m.get("path") or "").rstrip("/"))
+        if not os.path.isdir(p):
+            out.append(issue("catalog-material-path", m["name"], "materials 登记的资料目录不存在或 path 不对"))
     for s in data.get("skills", []):
         p = os.path.join(repo, str(s.get("path") or "").rstrip("/"))
         if not os.path.isdir(p) or os.path.normpath(p) != os.path.normpath(os.path.join(repo, s["name"])):
@@ -584,7 +628,10 @@ def selftest():
     os.makedirs(root)
     idx = os.path.join(tmp, "INDEX.md")
 
+    samples = []
+
     def mk(name, body, files=()):
+        samples.append(name)
         d = os.path.join(root, name)
         os.makedirs(d, exist_ok=True)
         if body is not None:
@@ -648,22 +695,32 @@ var pairs = [['旧文本','新文本'], ['旧2','新2']];
         os.makedirs(os.path.join(repo, d), exist_ok=True)
         with open(os.path.join(repo, d, "SKILL.md"), "w", encoding="utf-8") as fh:
             fh.write(GOOD if d == "good-skill" else GOOD.replace("good-skill", "orphan-skill"))
+    # 资料目录样本：notes 登记为 materials[] 且没有 SKILL.md（不该报错）；
+    # stale-notes 登记为资料却又写了 SKILL.md（登记过时）；gone-notes 的 path 不存在
+    os.makedirs(os.path.join(repo, "notes"), exist_ok=True)
+    os.makedirs(os.path.join(repo, "stale-notes"), exist_ok=True)
+    with open(os.path.join(repo, "stale-notes", "SKILL.md"), "w", encoding="utf-8") as fh:
+        fh.write(GOOD.replace("good-skill", "stale-notes"))
     with open(os.path.join(repo, "skill-catalog.json"), "w", encoding="utf-8") as fh:
         json.dump({"skills": [{"name": "good-skill", "path": "good-skill/"},
-                              {"name": "ghost", "path": "ghost/"}]}, fh)
+                              {"name": "ghost", "path": "ghost/"}],
+                   "materials": [{"name": "notes", "path": "notes/"},
+                                 {"name": "stale-notes", "path": "stale-notes/"},
+                                 {"name": "gone-notes", "path": "gone-notes/"}]}, fh)
     issues += check_repo(repo)
 
     expected = {
         "missing-skill-md", "no-frontmatter", "name-mismatch", "no-description",
         "desc-short", "duplicate-name", "duplicate-identical", "desc-similar", "missing-ref",
         "desc-no-trigger", "index-stale", "catalog-missing", "catalog-stale", "catalog-path",
+        "catalog-material-path", "material-has-skill-md",
         "exclusion-cycle", "fact-conflict", "flag-conflict", "ref-unknown",
     }
     got = {c for _l, c, _w, _m in issues}
     missed = sorted(expected - got)
     false_pos = [i for i in issues if i[2] in ("good-skill", "no-false-link")]
 
-    print("自检：19 个假样本，检出 %d 条问题" % len(issues))
+    print("自检：%d 个假样本，检出 %d 条问题" % (len(samples), len(issues)))
     print("应检出未检出：%s" % (missed or "无"))
     print("正常样本被误报：%s" % (false_pos or "无"))
     ok = not missed and not false_pos

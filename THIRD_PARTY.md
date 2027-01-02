@@ -42,6 +42,12 @@
 `cnki-*` 10 个目录（上游 `cookjohn/cnki-skills`，无 LICENSE）已删除副本，改为
 [`INDEXED_SKILLS.md`](INDEXED_SKILLS.md) 的索引条目。
 
+> 复核记录（2026-01）：`cnki-parse-results/SKILL.md` 在 `8120829`（CNKI 改索引）里已删除，
+> 后又在 `7c629f1`（zcode-kimi 并入那次重构，提交信息未提 CNKI）里被**误恢复**成新文件。
+> 恢复的版本与删除前只差 description 里的一句中文触发语（blob `c45d35e` → `620ccc4`），
+> 正文一致，说明是本地旧副本被重新拷回，不是本地新作；上游无 LICENSE，仍不可再分发。
+> 该文件已再次 `git rm`，`cnki-parse-results` 继续只以 `index_only` 登记。
+
 ## 借鉴（非整份搬运）
 
 | 位置 | 借鉴自 | 许可证 | 借鉴了什么 |
